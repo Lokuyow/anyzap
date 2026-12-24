@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PROFILE_RELAYS } from "../../src/config.ts";
+import { ProfileStore, supersedes, writeRelays } from "../../src/profiles.ts";
+import { person, profileEvent, sign } from "../fixtures.ts";
+import { fakeClient } from "./fake-client.ts";
+
+const [fast, slow] = PROFILE_RELAYS as [string, string];
+
+test("shows the first profile at once and swaps it when only a slow relay has the newest", async () => {
+  const alice = person();
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000)] },
+    [slow]: { events: [profileEvent(alice, { name: "new" }, 2000)], delayMs: 700 },
+  });
+  const store = new ProfileStore(client);
+  const seen: string[] = [];
+  store.watch(alice.pubkey, ({ name }) => seen.push(name));
+
+  const loaded = store.load(alice.pubkey, []);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(seen, ["old"]);
+
+  await loaded;
+  assert.deepEqual(seen, ["old", "new"]);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+});
+
+test("an older version that arrives later never replaces a newer one", async () => {
+  const alice = person();
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "new" }, 2000)] },
+    [slow]: { events: [profileEvent(alice, { name: "old" }, 1000)], delayMs: 50 },
+  });
+  const store = new ProfileStore(client);
+  const seen: string[] = [];
+  store.watch(alice.pubkey, ({ name }) => seen.push(name));
+  await store.load(alice.pubkey, []);
+  assert.deepEqual(seen, ["new"]);
+});
+
+test("asks the author's own write relays, and waits for them", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const relayList = sign(alice, { kind: 10002, tags: [["r", home, "write"], ["r", "wss://inbox.example.com", "read"]] });
+  const { client, requests } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000), relayList] },
+    [home]: { events: [profileEvent(alice, { name: "new" }, 2000)], delayMs: 400 },
+  });
+  const store = new ProfileStore(client);
+  await store.load(alice.pubkey, []);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  assert.equal(requests.filter(({ relay }) => relay === home).length, 1);
+  assert.ok(!requests.some(({ relay }) => relay.includes("inbox")));
+});
+
+test("looks up several people in one request, and doesn't repeat it for a while", async () => {
+  const people = [person(), person(), person()];
+  const { client, requests } = fakeClient({ [fast]: { events: people.map((one) => profileEvent(one, { name: "x" })) } });
+  const store = new ProfileStore(client);
+  await Promise.all(people.map(({ pubkey }) => store.load(pubkey, [])));
+  assert.equal(requests.filter(({ relay }) => relay === fast).length, 1);
+  await store.load(people[0]!.pubkey, []);
+  assert.equal(requests.filter(({ relay }) => relay === fast).length, 1);
+  await store.load(people[0]!.pubkey, [], { force: true });
+  assert.equal(requests.filter(({ relay }) => relay === fast).length, 2);
+});
+
+test("on the same date the lowest id wins (NIP-01)", () => {
+  const event = (id: string, created_at: number) => ({ ...profileEvent(person(), {}), id, created_at });
+  assert.equal(supersedes(event("aa", 5), event("bb", 5)), true);
+  assert.equal(supersedes(event("bb", 5), event("aa", 5)), false);
+  assert.equal(supersedes(event("aa", 4), event("bb", 5)), false);
+});
+
+test("takes only public wss relays from a relay list, and not too many", () => {
+  const urls = ["wss://a.example.com/", "wss://a.example.com", "ws://plain.example.com", "wss://localhost:7777", "wss://192.168.0.2", "nonsense"];
+  const more = Array.from({ length: 20 }, (_, index) => `wss://r${index}.example.com`);
+  const list = sign(person(), { kind: 10002, tags: [...urls, ...more].map((url) => ["r", url]) });
+  const relays = writeRelays(list);
+  assert.equal(relays[0], "wss://a.example.com");
+  assert.equal(relays[1], "wss://r0.example.com");
+  assert.equal(relays.length, 5);
+});

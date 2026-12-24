@@ -1,0 +1,46 @@
+/* Colors by amount, for the list and for the supporters on the page */
+
+[class*="zap-amount-"] {
+  --on-zap: #fff;
+}
+
+.zap-amount-100 {
+  --zap: #1565c0;
+  --zap-soft: #1a73d0;
+}
+
+.zap-amount-200 {
+  --zap: #00b8d4;
+  --zap-soft: #00e5ff;
+}
+
+.zap-amount-500 {
+  --zap: #00bfa5;
+  --zap-soft: #1de9b6;
+}
+
+.zap-amount-1k {
+  --zap: #ffb300;
+  --zap-soft: #ffca28;
+}
+
+.zap-amount-200,
+.zap-amount-500,
+.zap-amount-1k {
+  --on-zap: #000;
+}
+
+.zap-amount-2k {
+  --zap: #c43e00;
+  --zap-soft: #d14900;
+}
+
+.zap-amount-5k {
+  --zap: #c2185b;
+  --zap-soft: #d81b60;
+}
+
+.zap-amount-10k {
+  --zap: #d00000;
+  --zap-soft: #e62117;
+}

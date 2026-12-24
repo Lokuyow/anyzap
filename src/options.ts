@@ -1,0 +1,44 @@
+export type ZapDialogView = "list" | "send";
+
+export interface ZapDialogOptions {
+  /**
+   * What to zap and view: an npub, nprofile, note, nevent or naddr, the https address of a web
+   * page, or the wss address of a relay. A page has no owner on Nostr, so it also needs `to`.
+   */
+  target: string;
+  /**
+   * The npub of who receives the Zap. By default the account itself, the author of the event, or
+   * the contact of the relay.
+   */
+  to?: string;
+  /** Relays that Zap receipts are read from and that new receipts are requested on. */
+  relays?: string[];
+  /** Heading of the dialog. By default the shortened target. */
+  heading?: string;
+  /** The view that opens first. Default: "list". */
+  view?: ZapDialogView;
+  /** Color the list by amount. Default: true. */
+  amountColors?: boolean;
+  /** Start with "Zap anonymously" ticked. Default: false. */
+  anonymous?: boolean;
+  /** "en" or "ja". By default the visitor's language, or English. */
+  lang?: string;
+  /** Color of the main buttons, as #rgb or #rrggbb. */
+  color?: string;
+}
+
+export interface ZapDialogHandle {
+  close(): void;
+}
+
+/** The <any-zap> element, which shows the newest supporters next to a Zap button. */
+export interface AnyZapElement extends HTMLElement {
+  /** Opens the dialog, as a click on the element does. */
+  open(view?: ZapDialogView): ZapDialogHandle | undefined;
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "any-zap": AnyZapElement;
+  }
+}

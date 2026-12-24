@@ -1,0 +1,134 @@
+import { DEFAULT_WALLET, WALLETS } from "../config.ts";
+import { formatSats, h } from "../dom.ts";
+import type { Text } from "../text.ts";
+import { qrCode } from "./qr.ts";
+
+const WALLET_KEY = "anyzap.wallet";
+
+export interface Invoice {
+  bolt11: string;
+  msats: number;
+  /** The recipient's Lightning address. */
+  payee: string;
+}
+
+/** Shows an invoice to pay with any wallet. */
+export class InvoiceView {
+  readonly #amount = h("div", { class: "invoice-amount" });
+  readonly #payee = h("div", { class: "recipient-address" });
+  readonly #qr = h("div", { class: "qr", onclick: () => this.#copy() });
+  readonly #copyButton = h("button", { type: "button", class: "secondary-button", onclick: () => this.#copy() });
+  readonly #browserWallet = h("button", {
+    type: "button",
+    class: "secondary-button",
+    onclick: () => this.#payInBrowser(),
+  });
+  readonly #wallet = h("select", { name: "wallet" });
+  readonly #open = h("a", { class: "primary-button" });
+  readonly #status = h("p", { class: "note", role: "status" });
+  readonly #text: Text;
+  readonly #onPaid: () => void;
+  #invoice: Invoice | undefined;
+
+  readonly element = h(
+    "div",
+    { class: "invoice-view" },
+    this.#amount,
+    this.#payee,
+    this.#qr,
+    this.#status,
+    this.#copyButton,
+    this.#browserWallet,
+    this.#wallet,
+    this.#open,
+  );
+
+  /** `onPaid` is called when the browser wallet says that the payment went through. */
+  constructor(text: Text, onPaid: () => void) {
+    this.#text = text;
+    this.#onPaid = onPaid;
+    // A click on the code copies too, but the button below it is what keyboards and screen readers use.
+    this.#qr.setAttribute("aria-hidden", "true");
+    this.#browserWallet.textContent = text.browserWallet;
+    this.#open.textContent = text.openWallet;
+
+    const wallets = [[text.defaultWallet, DEFAULT_WALLET] as const, ...WALLETS];
+    this.#wallet.append(...wallets.map(([name, prefix]) => h("option", { value: prefix }, name)));
+    this.#wallet.setAttribute("aria-label", text.wallet);
+    const saved = readSetting(WALLET_KEY);
+    if (wallets.some(([, prefix]) => prefix === saved)) this.#wallet.value = saved!;
+    this.#wallet.addEventListener("change", () => this.#updateLink());
+    this.#open.addEventListener("click", () => saveSetting(WALLET_KEY, this.#wallet.value));
+  }
+
+  show(invoice: Invoice): void {
+    this.#invoice = invoice;
+    this.#amount.textContent = `${formatSats(invoice.msats)} sats`;
+    this.#payee.textContent = this.#text.payTo(invoice.payee);
+    this.#qr.replaceChildren(qrCode(`lightning:${invoice.bolt11}`.toUpperCase()));
+    this.#copyButton.textContent = this.#text.copy;
+    this.#status.textContent = this.#text.waiting;
+    this.#browserWallet.hidden = !window.webln;
+    this.#updateLink();
+    // The person has just pressed "Zap", so ask the browser wallet straight away.
+    if (window.webln) void this.#payInBrowser();
+  }
+
+  /** Forgets the invoice, so that a browser wallet that is still starting up doesn't pay it. */
+  clear(): void {
+    this.#invoice = undefined;
+  }
+
+  #updateLink(): void {
+    this.#open.href = this.#wallet.value + (this.#invoice?.bolt11 ?? "");
+    this.#open.target = this.#wallet.value.startsWith("https:") ? "_blank" : "";
+    this.#open.rel = "noopener noreferrer";
+  }
+
+  async #copy(): Promise<void> {
+    if (!this.#invoice) return;
+    try {
+      await navigator.clipboard.writeText(this.#invoice.bolt11);
+      this.#copyButton.textContent = this.#text.copied;
+    } catch {
+      this.#copyButton.textContent = this.#text.copyFailed;
+    }
+    setTimeout(() => (this.#copyButton.textContent = this.#text.copy), 2000);
+  }
+
+  async #payInBrowser(): Promise<void> {
+    const { webln } = window;
+    const invoice = this.#invoice;
+    if (!webln || !invoice || this.#browserWallet.disabled) return;
+    this.#browserWallet.disabled = true;
+    try {
+      await webln.enable();
+      if (invoice !== this.#invoice) return;
+      await webln.sendPayment(invoice.bolt11);
+      if (invoice === this.#invoice) this.#onPaid();
+    } catch {
+      if (invoice === this.#invoice) {
+        this.#status.textContent = this.#text.browserWalletFailed;
+      }
+    } finally {
+      this.#browserWallet.disabled = false;
+    }
+  }
+}
+
+// Storage throws when the browser blocks it, for example in a third-party frame.
+function readSetting(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function saveSetting(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The choice just isn't remembered.
+  }
+}

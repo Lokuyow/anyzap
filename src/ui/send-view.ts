@@ -1,0 +1,182 @@
+import { MAX_COMMENT_LENGTH, PRESET_AMOUNTS } from "../config.ts";
+import { formatNumber, h } from "../dom.ts";
+import type { ZapProvider } from "../lnurl.ts";
+import type { Profile } from "../profiles.ts";
+import type { Text } from "../text.ts";
+import { avatar, setAvatar } from "./avatar.ts";
+
+export interface SendRequest {
+  msats: number;
+  comment: string;
+  anonymous: boolean;
+}
+
+/** The form for a new Zap. */
+export class SendView {
+  readonly #picture = avatar(56);
+  readonly #name = h("a", { class: "recipient-name skeleton", target: "_blank", rel: "noopener noreferrer" }, "...");
+  readonly #address = h("div", { class: "recipient-address" });
+  readonly #presets = PRESET_AMOUNTS.map((sats) =>
+    h("button", { type: "button", class: "preset", onclick: () => this.#setAmount(sats) }, formatNumber(sats)),
+  );
+  readonly #amount = h("input", {
+    type: "number",
+    name: "amount",
+    min: "1",
+    step: "1",
+    inputMode: "numeric",
+  });
+  readonly #comment = h("input", { type: "text", name: "comment", autocomplete: "off", maxLength: MAX_COMMENT_LENGTH });
+  readonly #anonymous = h("input", { type: "checkbox", name: "anonymous" });
+  readonly #anonymousLabel = h("label", { class: "anonymous" }, this.#anonymous);
+  /** Says what everyone will see, before the Zap is sent. */
+  readonly #publicNote = h("p", { role: "status" });
+  readonly #splitNote = h("p", { class: "note", hidden: true });
+  readonly #confirm = h("input", { type: "checkbox", name: "confirm" });
+  readonly #contact = h("div", { class: "contact", hidden: true });
+  readonly #error = h("p", { class: "error", role: "alert" });
+  readonly #submit = h("button", { type: "submit", class: "primary-button", disabled: true });
+  readonly #text: Text;
+  #provider: ZapProvider | undefined;
+  #busy = false;
+
+  readonly element: HTMLFormElement;
+
+  constructor(text: Text, anonymous: boolean, onSubmit: (request: SendRequest) => Promise<void>) {
+    this.#text = text;
+    for (const [input, label] of [[this.#amount, text.amount], [this.#comment, text.comment]] as const) {
+      input.placeholder = label;
+      input.setAttribute("aria-label", label);
+    }
+    this.#anonymousLabel.append(text.anonymous);
+    this.#anonymous.checked = anonymous;
+    this.#amount.addEventListener("input", () => this.#update());
+    this.#anonymous.addEventListener("change", () => this.#update());
+    this.#confirm.addEventListener("change", () => this.#update());
+    this.element = h(
+      "form",
+      { class: "send-view", noValidate: true },
+      h("div", { class: "recipient" }, this.#picture, h("div", {}, this.#name, this.#address)),
+      this.#contact,
+      h("div", { class: "presets" }, ...this.#presets),
+      this.#amount,
+      this.#comment,
+      h("div", { class: "public" }, this.#publicNote, this.#anonymousLabel),
+      this.#splitNote,
+      this.#error,
+      this.#submit,
+    );
+    this.element.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const request = this.#read();
+      if (!request || this.#busy) return;
+      this.#busy = true;
+      this.#error.textContent = "";
+      this.#update();
+      void onSubmit(request).finally(() => {
+        this.#busy = false;
+        this.#update();
+      });
+    });
+    this.refresh();
+  }
+
+  /** Extensions can appear after the page has loaded, so look again each time the form opens. */
+  refresh(): void {
+    this.#anonymousLabel.hidden = !window.nostr;
+    this.#update();
+  }
+
+  /** Empties the form after a payment, so that the same Zap isn't sent twice by accident. */
+  reset(): void {
+    this.#amount.value = "";
+    this.#comment.value = "";
+    this.#update();
+  }
+
+  setProfile(profile: Profile, npub: string): void {
+    // Anyone can call themselves anything, so lead to the account itself.
+    this.#name.href = `https://njump.me/${npub}`;
+    this.#name.classList.remove("skeleton");
+    this.#name.textContent = profile.name ?? this.#text.nameless;
+    setAvatar(this.#picture, profile.picture);
+  }
+
+  setProvider(provider: ZapProvider | undefined): void {
+    this.#provider = provider;
+    // Show where the money goes.
+    this.#address.textContent = provider?.label ?? "";
+    if (provider) this.#error.textContent = "";
+    this.#update();
+  }
+
+  /** Says that the author asked to split Zaps, before the person sends one. */
+  showSplit(count: number): void {
+    this.#splitNote.textContent = this.#text.split(count);
+    this.#splitNote.hidden = false;
+  }
+
+  /** Nobody said that this person takes money for the relay, so the sender has to agree first. */
+  askToConfirm(): void {
+    const { contact, confirmContact } = this.#text;
+    this.#contact.replaceChildren(h("p", {}, contact), h("label", { class: "anonymous" }, this.#confirm, confirmContact));
+    this.#contact.hidden = false;
+    this.#update();
+  }
+
+  /** Puts the cursor in the amount, except where that would open an on-screen keyboard. */
+  focus(): boolean {
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return false;
+    this.#amount.focus();
+    return true;
+  }
+
+  showError(message: string): void {
+    this.#name.classList.remove("skeleton");
+    if (this.#name.textContent === "...") this.#name.textContent = "";
+    this.#error.textContent = message;
+  }
+
+  #setAmount(sats: number): void {
+    this.#amount.value = String(sats);
+    this.#update();
+  }
+
+  #read(): SendRequest | undefined {
+    const sats = this.#amount.valueAsNumber;
+    const { minMsats, maxMsats } = this.#provider ?? { minMsats: 1000, maxMsats: Infinity };
+    if (!Number.isInteger(sats) || !Number.isSafeInteger(sats * 1000) || sats < 1) {
+      this.showError(this.#text.wholeSats);
+      return undefined;
+    }
+    if (sats * 1000 < minMsats || sats * 1000 > maxMsats) {
+      const min = formatNumber(Math.ceil(minMsats / 1000));
+      const max = formatNumber(Math.floor(maxMsats / 1000));
+      this.showError(this.#text.range(min, max));
+      return undefined;
+    }
+    return {
+      msats: sats * 1000,
+      comment: this.#comment.value.trim(),
+      anonymous: this.#isAnonymous,
+    };
+  }
+
+  get #isAnonymous(): boolean {
+    return !window.nostr || this.#anonymous.checked;
+  }
+
+  #update(): void {
+    const sats = this.#amount.valueAsNumber;
+    this.#presets.forEach((button, index) => {
+      button.setAttribute("aria-pressed", String(PRESET_AMOUNTS[index] === sats));
+    });
+    const unconfirmed = !this.#contact.hidden && !this.#confirm.checked;
+    this.#submit.disabled = this.#busy || !this.#provider || unconfirmed;
+    this.#submit.classList.toggle("busy", this.#busy);
+    const { gettingInvoice, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
+    const note = this.#isAnonymous ? publicAnonymous : publicNamed;
+    this.#publicNote.textContent = window.nostr ? note : `${noExtension} ${note}`;
+    this.#submit.textContent = this.#busy ? gettingInvoice : sats > 0 ? zapAmount(formatNumber(sats)) : zap;
+  }
+}

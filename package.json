@@ -1,0 +1,56 @@
+{
+  "name": "anyzap",
+  "version": "1.0.0",
+  "description": "Zap Nostr accounts, posts, web pages and relays from anywhere, and view the Zaps they received.",
+  "type": "module",
+  "main": "./dist/anyzap.cjs",
+  "module": "./dist/anyzap.esm.js",
+  "types": "./dist/index.d.ts",
+  "jsdelivr": "./dist/anyzap.js",
+  "unpkg": "./dist/anyzap.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/anyzap.esm.js",
+      "require": "./dist/anyzap.cjs"
+    }
+  },
+  "author": "Lokuyow",
+  "license": "MIT",
+  "homepage": "https://lokuyow.github.io/anyzap/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lokuyow/anyzap.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lokuyow/anyzap/issues"
+  },
+  "keywords": [
+    "nostr",
+    "zap",
+    "bitcoin",
+    "lightning",
+    "widget",
+    "web-component"
+  ],
+  "files": [
+    "dist/",
+    "THIRD_PARTY_LICENSES.txt"
+  ],
+  "devDependencies": {
+    "@scure/base": "2.0.0",
+    "esbuild": "^0.28.2",
+    "nostr-tools": "^2.26.1",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "uqr": "^0.1.3"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "node --test 'tests/unit/*.test.ts'",
+    "test:e2e": "npm run build && node --test 'tests/e2e/*.test.ts'",
+    "prepack": "npm run build",
+    "dev": "node scripts/dev.mjs"
+  }
+}

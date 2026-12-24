@@ -1,0 +1,157 @@
+import { ZapError, type ZapErrorCode } from "./lnurl.ts";
+
+export type Language = "en" | "ja";
+
+const en = {
+  titleTo: (id: string) => `To ${id}`,
+  close: "Close",
+  back: "Back",
+  zap: "Zap",
+  zapAmount: (sats: string) => `Zap ${sats} sats`,
+
+  received: "Received Zaps",
+  openList: "Open the list of Zaps",
+  loading: "Loading...",
+  empty: ["No Zaps yet!", "Send the first Zap!"],
+  unreachable: "Couldn't reach the relays.",
+  retry: "Try again",
+  anonymousSender: "anonymous",
+  nameless: "nameless",
+  otherWallet: "another wallet",
+  otherWalletHint:
+    "Signed by a wallet other than the recipient's current one. It may be a wallet they used before, or the Zap may be fake.",
+  openPost: "Open the zapped post",
+
+  amount: "Amount in sats",
+  comment: "Comment (optional)",
+  anonymous: "Zap anonymously",
+  publicNamed: "Anyone will be able to see your name, the amount and your comment.",
+  publicAnonymous: "Your name won't be shown. Anyone will be able to see the amount and your comment.",
+  noExtension: "No Nostr extension was found, so this Zap will be anonymous.",
+  split: (count: number) =>
+    `This post asks to split Zaps between ${count} people. This Zap will go to the author alone.`,
+  contact:
+    "The relay names this account as its contact. That may not be where its operator wants to receive money, so check who it is first.",
+  confirmContact: "Zap this account",
+  gettingInvoice: "Getting an invoice...",
+  wholeSats: "Enter a whole number of sats.",
+  range: (min: string, max: string) => `The recipient's wallet accepts ${min} to ${max} sats.`,
+
+  payTo: (address: string) => `to ${address}`,
+  waiting: "Waiting for the payment...",
+  copy: "Copy invoice",
+  copied: "Copied!",
+  copyFailed: "Couldn't copy",
+  browserWallet: "Pay with the browser wallet",
+  browserWalletFailed: "The browser wallet didn't pay. You can pay with the QR code instead.",
+  wallet: "Lightning wallet",
+  defaultWallet: "Default wallet",
+  openWallet: "Open wallet",
+  sent: "Payment sent. Waiting for the Zap to arrive...",
+  arrived: "Your Zap has arrived ⚡",
+
+  errors: {
+    noPost: "Couldn't find the post to zap on the relays.",
+    noRecipient: "This page doesn't say who receives its Zaps, so there is nobody to zap.",
+    relayUnreachable: "Couldn't read the relay's information, so there is nobody to zap.",
+    noRelayContact: "The relay doesn't say whose it is, so there is nobody to zap.",
+    noProfile: "Couldn't find the recipient's profile on the relays.",
+    noAddress: "The recipient has no Lightning address, so they can't receive Zaps.",
+    walletUnreachable: "Couldn't reach the recipient's Lightning wallet.",
+    zapsUnsupported: "The recipient's wallet doesn't support Zaps.",
+    walletInvalid: "The recipient's wallet sent an invalid answer.",
+    walletRefused: "The recipient's wallet refused the request.",
+    wrongAmount: "The recipient's wallet sent an invoice for a different amount, so it isn't shown.",
+    notSigned: "The Zap wasn't signed. Try again, or send it anonymously.",
+    badSignature: "The Nostr extension returned an invalid signature.",
+  } satisfies Record<ZapErrorCode, string>,
+  unknownError: "Something went wrong. Please try again.",
+};
+
+export type Text = typeof en;
+
+const ja: Text = {
+  titleTo: (id) => `${id} へのZap`,
+  close: "閉じる",
+  back: "戻る",
+  zap: "Zap",
+  zapAmount: (sats) => `${sats} satsをZap`,
+
+  received: "届いたZap",
+  openList: "Zapの一覧を開く",
+  loading: "読み込み中...",
+  empty: ["まだZapがありません", "最初のZapを送ろう！"],
+  unreachable: "リレーにつながりませんでした。",
+  retry: "もう一度試す",
+  anonymousSender: "匿名",
+  nameless: "名前なし",
+  otherWallet: "別のウォレット",
+  otherWalletHint:
+    "受取人が今使っているウォレットの署名ではありません。以前のウォレットに届いたものか、偽のZapの可能性があります。",
+  openPost: "Zapされた投稿を開く",
+
+  amount: "金額（sats）",
+  comment: "コメント（任意）",
+  anonymous: "匿名でZapする",
+  publicNamed: "あなたの名前、金額、コメントは誰でも見られます。",
+  publicAnonymous: "名前は出ません。金額とコメントは誰でも見られます。",
+  noExtension: "Nostrの拡張機能が見つからないため、匿名のZapになります。",
+  split: (count) => `この投稿はZapを${count}人で分ける設定ですが、このZapは投稿者だけに届きます。`,
+  contact:
+    "リレーが連絡先として公開しているアカウントです。運営者の受取口とは限らないので、先に誰のアカウントかを確かめてください。",
+  confirmContact: "このアカウントに送る",
+  gettingInvoice: "インボイスを取得中...",
+  wholeSats: "satsを整数で入力してください。",
+  range: (min, max) => `受取人のウォレットが受け取れるのは${min}〜${max} satsです。`,
+
+  payTo: (address) => `宛先: ${address}`,
+  waiting: "支払いを待っています...",
+  copy: "インボイスをコピー",
+  copied: "コピーしました",
+  copyFailed: "コピーできませんでした",
+  browserWallet: "ブラウザのウォレットで払う",
+  browserWalletFailed: "ブラウザのウォレットでは支払われませんでした。QRコードでも支払えます。",
+  wallet: "ライトニングウォレット",
+  defaultWallet: "標準のウォレット",
+  openWallet: "ウォレットを開く",
+  sent: "支払いました。Zapが届くのを待っています...",
+  arrived: "Zapが届きました ⚡",
+
+  errors: {
+    noPost: "Zapする投稿がリレーに見つかりませんでした。",
+    noRecipient: "このページにはZapの受取人が設定されていないため、送り先がありません。",
+    relayUnreachable: "リレーの情報を読めないため、Zapの送り先が分かりません。",
+    noRelayContact: "リレーが管理者のアカウントを公開していないため、Zapの送り先がありません。",
+    noProfile: "受取人のプロフィールがリレーに見つかりませんでした。",
+    noAddress: "受取人がライトニングアドレスを設定していないため、Zapを送れません。",
+    walletUnreachable: "受取人のウォレットにつながりませんでした。",
+    zapsUnsupported: "受取人のウォレットはZapに対応していません。",
+    walletInvalid: "受取人のウォレットから正しい応答がありませんでした。",
+    walletRefused: "受取人のウォレットに断られました。",
+    wrongAmount: "受取人のウォレットから違う金額のインボイスが届いたため、表示しません。",
+    notSigned: "署名されませんでした。もう一度試すか、匿名で送ってください。",
+    badSignature: "Nostrの拡張機能から正しい署名が返りませんでした。",
+  },
+  unknownError: "うまくいきませんでした。もう一度試してください。",
+};
+
+const texts: Record<Language, Text> = { en, ja };
+
+/** The language asked for, or else the visitor's own, or else English. */
+export function pickLanguage(requested: string | undefined): Language {
+  const wanted = requested ? [requested] : navigator.languages;
+  for (const tag of wanted) {
+    const language = tag.toLowerCase().split("-")[0];
+    if (language === "ja" || language === "en") return language;
+  }
+  return "en";
+}
+
+export const textFor = (language: Language): Text => texts[language];
+
+/** Says what went wrong, with the wallet's own words if it gave any. */
+export function explain(error: unknown, text: Text): string {
+  if (!(error instanceof ZapError)) return text.unknownError;
+  const message = text.errors[error.code];
+  return error.detail ? `${message} (${error.detail})` : message;
+}

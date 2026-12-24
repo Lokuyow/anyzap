@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { neventEncode, naddrEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
+import { verifyEvent } from "nostr-tools/pure";
+import { encodeLnurl, fetchProvider, invoiceMsats, payEndpoint, requestInvoice, type ZapProvider } from "../../src/lnurl.ts";
+import { parseTarget } from "../../src/target.ts";
+import { tagValue } from "../../src/types.ts";
+import { buildZapRequest, parseReceipt, signAnonymously, signWithExtension, zapReceivers } from "../../src/zap.ts";
+import { fakeInvoice, person, receipt, sign } from "../fixtures.ts";
+
+const alice = person();
+const bob = person();
+const wallet = person();
+const profile = parseTarget(npubEncode(alice.pubkey));
+
+beforeEach(() => {
+  (globalThis as { window?: unknown }).window = {};
+});
+
+const mockFetch = (answer: unknown, calls: string[] = []) => {
+  globalThis.fetch = (async (url: string) => {
+    calls.push(url);
+    return new Response(JSON.stringify(answer));
+  }) as typeof fetch;
+  return calls;
+};
+
+test("reads the amount of an invoice", () => {
+  assert.equal(invoiceMsats("lnbc20m1pvjluezsp5"), 2_000_000_000);
+  assert.equal(invoiceMsats("lnbc2500u1pvjluez"), 250_000_000);
+  assert.equal(invoiceMsats("LNBC210N1PJX"), 21_000);
+  assert.equal(invoiceMsats("lnbc9678785340p1pwmna7l"), 967_878_534);
+  assert.equal(invoiceMsats("lnbc11pvjluez"), 100_000_000_000);
+  assert.equal(invoiceMsats("lnbc1pvjluezsp5zyg3zyg3"), undefined);
+  assert.equal(invoiceMsats("lntb20m1pvjluez"), undefined);
+});
+
+test("reads every supported identifier", () => {
+  const id = "ab".repeat(32);
+  assert.deepEqual(parseTarget(`nostr:${noteEncode(id)}`).receiptFilter, { kinds: [9735], "#e": [id] });
+  const nevent = parseTarget(neventEncode({ id, author: alice.pubkey, kind: 1, relays: ["wss://r.test"] }));
+  assert.deepEqual([nevent.pubkey, nevent.kind, nevent.relayHints], [alice.pubkey, 1, ["wss://r.test"]]);
+  const naddr = parseTarget(naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "post" }));
+  assert.equal(naddr.address, `30023:${alice.pubkey}:post`);
+  assert.throws(() => parseTarget("npub1nonsense"));
+});
+
+test("accepts a sound receipt", () => {
+  const event = receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 21_000, comment: " hi " });
+  const parsed = parseReceipt(event, profile);
+  assert.equal(parsed?.sender, bob.pubkey);
+  assert.equal(parsed?.signer, wallet.pubkey);
+  assert.equal(parsed?.msats, 21_000);
+  assert.equal(parsed?.comment, "hi");
+});
+
+test("drops receipts that don't hold together", () => {
+  const base = { wallet, sender: bob, recipient: alice.pubkey, msats: 21_000 };
+  // The invoice is for less than the request says.
+  assert.equal(parseReceipt(receipt({ ...base, msats: 1000, requestedMsats: 1_000_000 }), profile), undefined);
+  // About somebody else.
+  assert.equal(parseReceipt(receipt({ ...base, recipient: bob.pubkey }), profile), undefined);
+  // The request inside was changed after it was signed.
+  const event = receipt(base);
+  const forged = JSON.parse(tagValue(event, "description")!) as { content: string };
+  forged.content = "I never wrote this";
+  const tags = event.tags.map((tag) => (tag[0] === "description" ? ["description", JSON.stringify(forged)] : tag));
+  assert.equal(parseReceipt(sign(wallet, { kind: 9735, tags }), profile), undefined);
+});
+
+test("reads receipts whose request JSON a wallet damaged, if the signature still matches", () => {
+  const event = receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, comment: "two\nlines" });
+  const description = tagValue(event, "description")!;
+  const withDescription = (value: string) =>
+    sign(wallet, { kind: 9735, tags: event.tags.map((tag) => (tag[0] === "description" ? ["description", value] : tag)) });
+  const rawLineBreak = description.replaceAll("\\n", "\n");
+  assert.throws(() => JSON.parse(rawLineBreak));
+  assert.equal(parseReceipt(withDescription(rawLineBreak), profile)?.comment, "two\nlines");
+  assert.equal(parseReceipt(withDescription(JSON.stringify(description)), profile)?.comment, "two\nlines");
+  assert.equal(parseReceipt(withDescription("{}"), profile), undefined);
+});
+
+test("finds the people a post asks to zap", () => {
+  const post = (...tags: string[][]) => sign(alice, { kind: 1, tags });
+  const names = (event: ReturnType<typeof post>) => zapReceivers(event).map(({ pubkey }) => pubkey);
+  assert.deepEqual(names(post()), []);
+  assert.deepEqual(names(post(["zap", bob.pubkey, "wss://r.test"], ["zap", wallet.pubkey, ""])), [bob.pubkey, wallet.pubkey]);
+  // With weights, whoever has none gets nothing.
+  assert.deepEqual(names(post(["zap", bob.pubkey, "", "1"], ["zap", wallet.pubkey, ""], ["zap", alice.pubkey, "", "0"])), [bob.pubkey]);
+  assert.deepEqual(names(post(["zap", "nonsense"])), []);
+});
+
+test("doesn't name the throwaway key of an anonymous Zap", () => {
+  const event = receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, extraTags: [["anon"]] });
+  assert.equal(parseReceipt(event, profile)?.sender, undefined);
+});
+
+test("builds a request that follows NIP-57", () => {
+  const id = "ab".repeat(32);
+  const template = buildZapRequest({
+    target: parseTarget(noteEncode(id)),
+    recipient: alice.pubkey,
+    kind: 1,
+    msats: 21_000,
+    comment: "hello",
+    relays: ["wss://a.test", "wss://b.test"],
+    lnurl: "lnurl1xyz",
+  });
+  assert.equal(template.kind, 9734);
+  assert.deepEqual(template.tags, [
+    ["relays", "wss://a.test", "wss://b.test"],
+    ["amount", "21000"],
+    ["lnurl", "lnurl1xyz"],
+    ["p", alice.pubkey],
+    ["e", id],
+    ["k", "1"],
+  ]);
+  const one = signAnonymously(template);
+  const two = signAnonymously(template);
+  assert.ok(verifyEvent(one));
+  assert.notEqual(one.pubkey, two.pubkey);
+  assert.deepEqual(one.tags.at(-1), ["anon"]);
+});
+
+test("refuses what an extension changed, and never falls back to anonymous by itself", async () => {
+  const template = { kind: 9734, created_at: 1, content: "hello", tags: [["amount", "1000"]] };
+  window.nostr = { signEvent: async (event) => sign(bob, event) };
+  assert.equal((await signWithExtension(template)).pubkey, bob.pubkey);
+  window.nostr = { signEvent: async (event) => sign(bob, { ...event, content: "other" }) };
+  await assert.rejects(signWithExtension(template), { code: "badSignature" });
+  window.nostr = { signEvent: async () => Promise.reject(new Error("no")) };
+  await assert.rejects(signWithExtension(template), { code: "notSigned" });
+});
+
+test("finds the pay endpoint in lud16 or lud06", () => {
+  assert.deepEqual(payEndpoint({ lud16: "Alice@wallet.test" }), {
+    url: "https://wallet.test/.well-known/lnurlp/alice",
+    label: "Alice@wallet.test",
+  });
+  assert.equal(payEndpoint({ lud06: encodeLnurl("https://wallet.test/pay/1") })?.url, "https://wallet.test/pay/1");
+  assert.equal(payEndpoint({ lud06: encodeLnurl("http://wallet.test/pay/1") }), undefined);
+  assert.equal(payEndpoint({ lud16: "alice@evil.test/path?x=@wallet.test" }), undefined);
+  assert.equal(payEndpoint({}), undefined);
+});
+
+const endpoint = { url: "https://wallet.test/.well-known/lnurlp/alice", label: "alice@wallet.test" };
+const lnurlAnswer = {
+  callback: "https://wallet.test/cb?user=alice",
+  allowsNostr: true,
+  nostrPubkey: wallet.pubkey,
+  minSendable: 1000,
+  maxSendable: 100_000_000,
+  commentAllowed: 5,
+};
+
+test("refuses a wallet without Zap support or with an unsafe callback", async () => {
+  mockFetch({ ...lnurlAnswer, allowsNostr: false });
+  await assert.rejects(fetchProvider(endpoint), { code: "zapsUnsupported" });
+  mockFetch({ ...lnurlAnswer, callback: "http://wallet.test/cb" });
+  await assert.rejects(fetchProvider(endpoint), { code: "walletInvalid" });
+  mockFetch({ status: "ERROR", reason: "no such user" });
+  await assert.rejects(fetchProvider(endpoint), { code: "walletRefused", detail: "no such user" });
+});
+
+test("asks for an invoice and checks its amount", async () => {
+  mockFetch(lnurlAnswer);
+  const provider: ZapProvider = await fetchProvider(endpoint);
+  const request = sign(bob, { kind: 9734, content: "too long for the wallet" });
+
+  const calls = mockFetch({ pr: fakeInvoice(21_000) });
+  assert.match(await requestInvoice(provider, request, 21_000), /^lnbc210000p1/);
+  const url = new URL(calls[0]!);
+  assert.equal(url.searchParams.get("user"), "alice"); // the callback's own query is kept
+  assert.equal(url.searchParams.get("amount"), "21000");
+  assert.deepEqual(JSON.parse(url.searchParams.get("nostr")!).id, request.id);
+  assert.equal(url.searchParams.get("comment"), null);
+
+  mockFetch({ pr: fakeInvoice(2_100_000) });
+  await assert.rejects(requestInvoice(provider, request, 21_000), { code: "wrongAmount" });
+});
+
+test("has every text in both languages", async () => {
+  const { textFor, pickLanguage } = await import("../../src/text.ts");
+  const keys = (value: object): string[] =>
+    Object.entries(value).flatMap(([key, inner]) => (inner && typeof inner === "object" ? [key, ...keys(inner)] : [key]));
+  assert.deepEqual(keys(textFor("ja")).sort(), keys(textFor("en")).sort());
+  assert.equal(pickLanguage("ja-JP"), "ja");
+  assert.equal(pickLanguage("fr"), "en");
+});
