@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { naddrEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
+import { naddrEncode, neventEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { person, profileEvent, receipt, sign, now } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
@@ -438,22 +438,96 @@ test("shows no receipt as verified when the recipient's wallet can't be asked", 
   assert.equal(await page.locator(".zap-amount-10k").count(), 0);
 });
 
-test("keeps its word about the name when an extension appears late", async () => {
-  const w = world();
+/** Opens the form, and adds an extension only when told to. */
+async function openWithLateExtension(w: World) {
   const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
   await page.exposeFunction("signAsBob", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(bob, event));
   await page.click("#open");
   await page.getByText("Your name won't be shown").waitFor();
-  await page.evaluate(() => {
-    window.nostr = { getPublicKey: async () => "", signEvent: (event) => (window as any).signAsBob(event) };
-  });
   await page.getByText("alice@good.wallet.test").waitFor();
+  const addExtension = () =>
+    page.evaluate(() => {
+      window.nostr = { getPublicKey: async () => "", signEvent: (event) => (window as any).signAsBob(event) };
+    });
+  return { page, addExtension };
+}
+
+test("finds an extension that loads after the form has opened", async () => {
+  const w = world();
+  const { page, addExtension } = await openWithLateExtension(w);
+  await addExtension();
+  await page.getByText("Anyone will be able to see your name").waitFor();
   await page.getByRole("button", { name: "21", exact: true }).click();
+  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+});
+
+test("keeps its word about the name when an extension appears while the form is filled in", async () => {
+  const w = world();
+  const { page, addExtension } = await openWithLateExtension(w);
+  await page.getByRole("button", { name: "21", exact: true }).click();
+  await addExtension();
+  const anonymous = page.getByRole("checkbox", { name: "Zap anonymously" });
+  await anonymous.waitFor();
+  assert.ok(await anonymous.isChecked());
   assert.ok(await page.getByText("Your name won't be shown").isVisible());
   await page.getByRole("button", { name: "Zap 21 sats" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.notEqual(w.orders[0]!.request.pubkey, bob.pubkey);
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
+});
+
+test("finds a post on its author's own relays, and pays only who signed it", async () => {
+  const OUTBOX = "wss://outbox.test";
+  const w = world();
+  const hidden = sign(alice, { kind: 1, content: "Only on my own relay" });
+  w.relays[OUTBOX] = { events: [hidden] };
+  w.relays[PROFILES]!.events.push(
+    ...[alice, carol].map((by) => sign(by, { kind: 10002, tags: [["r", OUTBOX]] })),
+    profileEvent(carol, { name: "Carol", lud16: "carol@good.wallet.test" }),
+  );
+  for (const author of [alice, carol]) {
+    const target = neventEncode({ id: hidden.id, author: author.pubkey });
+    const page = await w.page(browser, button(`data-anyzap-target="${target}" data-anyzap-relays="${ONE}" data-anyzap-view="send"`));
+    await page.click("#open");
+    await page.getByText("alice@good.wallet.test").waitFor();
+  }
+});
+
+test("looks for the post again after it wasn't found", async () => {
+  const w = world();
+  const late = sign(alice, { kind: 1, content: "Not there yet" });
+  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(late.id)}" data-anyzap-relays="${ONE}"`));
+  await page.click("#open");
+  await page.locator(".footer .primary-button").click();
+  await page.getByText("Couldn't find the post").waitFor();
+  w.publish(ONE, late);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.locator(".footer .primary-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  assert.equal(await page.getByText("Couldn't find the post").count(), 0);
+});
+
+test("doesn't take a silent relay for one without Zaps", async () => {
+  const w = world();
+  w.relays[ONE]!.silent = true;
+  w.relays[TWO]!.down = true;
+  const page = await w.page(browser, listButton);
+  await page.click("#open");
+  await page.getByText("Couldn't reach the relays.").waitFor();
+});
+
+test("sees the payment though the wallet's clock is minutes behind", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton);
+  await page.click("#open");
+  await page.locator(".footer .primary-button").click();
+  await page.getByRole("button", { name: "21", exact: true }).click();
+  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  w.payLastOrder(ONE, now() - 300);
+  await page.getByText("Your Zap has arrived").waitFor();
 });
 
 test("doesn't follow a link or send a form on the way to the dialog", async () => {

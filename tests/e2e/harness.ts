@@ -18,6 +18,8 @@ export interface TestRelay {
   delayMs?: number;
   /** Refuses connections. */
   down?: boolean;
+  /** Accepts connections, but never answers. */
+  silent?: boolean;
 }
 
 /** Relays, a Lightning wallet and a web page, all inside the test. Nothing goes to the network. */
@@ -91,9 +93,9 @@ export class World {
   }
 
   /** What a wallet does when an invoice is paid: publishes the receipt. */
-  payLastOrder(relay: string): NostrEvent {
+  payLastOrder(relay: string, created_at?: number): NostrEvent {
     const { request, invoice } = this.orders.at(-1)!;
-    const event = receiptFor(this.wallet, request, invoice);
+    const event = receiptFor(this.wallet, request, invoice, created_at);
     this.publish(relay, event);
     return event;
   }
@@ -125,7 +127,7 @@ export class World {
       if (type === "CLOSE") {
         for (const entry of this.#open) if (entry.id === id && entry.socket === socket) this.#open.delete(entry);
       }
-      if (type !== "REQ") return;
+      if (type !== "REQ" || relay.silent) return;
       this.#open.add({ url, id, filters, socket });
       setTimeout(() => {
         const found = filters.flatMap((filter) =>

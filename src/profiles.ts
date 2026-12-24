@@ -60,6 +60,25 @@ const listedRelays = (list: NostrEvent, otherUse: "read" | "write"): string[] =>
     { publicOnly: true },
   );
 
+/** The newest relay list (kind 10002) that a person has published. */
+export async function findRelayList(
+  client: RelayClient,
+  pubkey: string,
+  relays: string[],
+  options: { timeoutMs: number; signal?: AbortSignal },
+): Promise<NostrEvent | undefined> {
+  let newest: NostrEvent | undefined;
+  await client.collect(
+    cleanRelays(relays),
+    { kinds: [10002], authors: [pubkey] },
+    (event) => {
+      if (supersedes(event, newest)) newest = event;
+    },
+    options,
+  );
+  return newest;
+}
+
 interface Batch {
   pubkeys: Set<string>;
   relays: Set<string>;

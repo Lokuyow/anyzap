@@ -48,8 +48,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p .",
-    "test": "node --test 'tests/unit/*.test.ts'",
-    "test:e2e": "npm run build && node --test 'tests/e2e/*.test.ts'",
+    "test": "node --test \"tests/unit/*.test.ts\"",
+    "test:e2e": "npm run build && node --test \"tests/e2e/*.test.ts\"",
     "prepack": "npm run build",
     "dev": "node scripts/dev.mjs"
   }

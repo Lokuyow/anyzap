@@ -3,7 +3,8 @@ import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
 
-const MAX_CLOCK_ERROR_SECONDS = 60 * 60;
+/** Generous, because with a visitor whose clock is slow, every new receipt has a date in the future. */
+const MAX_CLOCK_ERROR_SECONDS = 24 * 60 * 60;
 
 export interface ZapReceipt {
   id: string;

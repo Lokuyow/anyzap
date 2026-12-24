@@ -31,6 +31,9 @@ export const ADDRESS_TIMEOUT_MS = 3000;
 /** How often the live subscription is renewed while an invoice is on screen. */
 export const PAYMENT_REFRESH_MS = 10000;
 
+/** How often an open dialog looks for a Nostr extension, which can load after the page. */
+export const EXTENSION_CHECK_MS = 300;
+
 /** A page that was out of sight for longer than this opens its connections anew. */
 export const RECONNECT_AFTER_MS = 3000;
 

@@ -48,6 +48,8 @@ test("counts a payment once, though the wallet published two receipts, and drops
   const again = sign(wallet, { kind: 9735, tags: first.tags, created_at: 501 });
   const forged = sign(sender, { kind: 9735, tags: first.tags, created_at: 502 });
   const future = [zapAt(now() + 100_000), zapAt(9e15)];
-  const seen = await readAll({ "wss://one.test": { events: [first, again, forged, ...future] } });
-  assert.deepEqual([...seen].sort(), [again.id, forged.id].sort());
+  // For a visitor whose clock is slow, a Zap from just now is hours ahead.
+  const recent = zapAt(now() + 5 * 3600);
+  const seen = await readAll({ "wss://one.test": { events: [first, again, forged, recent, ...future] } });
+  assert.deepEqual([...seen].sort(), [again.id, forged.id, recent.id].sort());
 });

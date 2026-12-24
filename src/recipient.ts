@@ -1,9 +1,9 @@
-import { ADDRESS_TIMEOUT_MS, RELAY_TIMEOUT_MS } from "./config.ts";
+import { ADDRESS_TIMEOUT_MS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { findProvider, payEndpoint, ZapError, type ZapProvider } from "./lnurl.ts";
-import { supersedes, type Profile, type ProfileStore } from "./profiles.ts";
+import { findRelayList, supersedes, writeRelays, type Profile, type ProfileStore } from "./profiles.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
 import type { Target } from "./target.ts";
-import type { NostrEvent } from "./types.ts";
+import type { Filter, NostrEvent } from "./types.ts";
 import { zapReceivers } from "./zap.ts";
 
 export interface RecipientListener {
@@ -15,6 +15,19 @@ export interface RecipientListener {
   /** The recipient is only the contact that a relay names. */
   onContact?(): void;
   onError?(error: unknown): void;
+}
+
+interface RecipientParams {
+  client: RelayClient;
+  profiles: ProfileStore;
+  target: Promise<Target>;
+  /** Who receives the Zap, if the page says so. */
+  pubkey?: string;
+  relays: string[];
+  /** Look the profile up anew, even if that was done a moment ago. */
+  force: boolean;
+  listener: RecipientListener;
+  signal: AbortSignal;
 }
 
 /**
@@ -29,34 +42,25 @@ export class Recipient {
   /** The zapped event, once it has been found. */
   event: NostrEvent | undefined;
 
+  readonly #params: RecipientParams;
   readonly #client: RelayClient;
-  readonly #profiles: ProfileStore;
   readonly #listener: RecipientListener;
   readonly #signal: AbortSignal;
+  #unwatch: (() => void) | undefined;
   #pubkey: string | undefined;
   #profile: Profile | undefined;
   #endpointUrl: string | undefined;
   #provider: Promise<ZapProvider> | undefined;
-  readonly #ready: Promise<string>;
+  #ready: Promise<string>;
+  #failed = false;
 
-  constructor(params: {
-    client: RelayClient;
-    profiles: ProfileStore;
-    target: Promise<Target>;
-    /** Who receives the Zap, if the page says so. */
-    pubkey?: string;
-    relays: string[];
-    /** Look the profile up anew, even if that was done a moment ago. */
-    force: boolean;
-    listener: RecipientListener;
-    signal: AbortSignal;
-  }) {
+  constructor(params: RecipientParams) {
+    this.#params = params;
     this.#client = params.client;
-    this.#profiles = params.profiles;
     this.#listener = params.listener;
     this.#signal = params.signal;
-    this.#ready = this.#resolve(params.target, params.pubkey, params.relays, params.force);
-    this.#ready.catch((error: unknown) => this.#fail(error));
+    this.#signal.addEventListener("abort", () => this.#unwatch?.());
+    this.#ready = this.#start(params.force);
   }
 
   /** The pubkey and wallet to pay, once all relays have been heard about the newest profile. */
@@ -66,18 +70,30 @@ export class Recipient {
     return { target: this.target!, pubkey, provider: await this.#provider };
   }
 
-  /** Asks the wallet again if it couldn't be reached before. */
-  retry(): void {
-    if (this.#profile && !this.#provider) this.#useWallet(this.#profile, this.#pubkey!);
+  /** Tries again what failed before, since relays and wallets can be out of reach for a moment. */
+  retry(): boolean {
+    if (this.#failed) {
+      this.#ready = this.#start(true);
+      return true;
+    }
+    if (!this.#profile || !this.#endpointUrl || this.#provider) return false;
+    this.#useWallet(this.#profile, this.#pubkey!);
+    return true;
   }
 
-  async #resolve(
-    pending: Promise<Target>,
-    explicitPubkey: string | undefined,
-    configuredRelays: string[],
-    force: boolean,
-  ): Promise<string> {
-    const target = (this.target = await pending);
+  #start(force: boolean): Promise<string> {
+    this.#failed = false;
+    const ready = this.#resolve(force);
+    ready.catch((error: unknown) => {
+      this.#failed = true;
+      this.#fail(error);
+    });
+    return ready;
+  }
+
+  async #resolve(force: boolean): Promise<string> {
+    const { profiles, pubkey: explicitPubkey, relays: configuredRelays } = this.#params;
+    const target = (this.target = await this.#params.target);
     // Hints come from whoever wrote the identifier. They help to find the event and its author.
     const hints = cleanRelays(target.relayHints, { publicOnly: true }).slice(0, 3);
     const relays = cleanRelays([...configuredRelays, ...hints]);
@@ -103,14 +119,14 @@ export class Recipient {
     if (!pubkey) throw new ZapError("noPost");
     if (this.#signal.aborted) return pubkey;
 
-    const unwatch = this.#profiles.watch(pubkey, (profile) => {
+    this.#unwatch?.();
+    this.#unwatch = profiles.watch(pubkey, (profile) => {
       this.#pubkey = pubkey;
       this.#profile = profile;
       this.#listener.onProfile?.(profile, pubkey);
       this.#useWallet(profile, pubkey);
     });
-    this.#signal.addEventListener("abort", unwatch);
-    await Promise.all([lookup, this.#profiles.load(pubkey, profileRelays, { force })]);
+    await Promise.all([lookup, profiles.load(pubkey, profileRelays, { force })]);
     if (!this.#profile) throw new ZapError("noProfile");
     if (!payEndpoint(this.#profile)) throw new ZapError("noAddress");
     return pubkey;
@@ -142,24 +158,38 @@ export class Recipient {
     const { type, eventId, address, kind, pubkey } = target;
     if (type !== "event" && type !== "address") return undefined;
 
-    const enough = new AbortController();
-    const stop = () => enough.abort();
-    this.#signal.addEventListener("abort", stop);
     const filter = eventId
       ? { ids: [eventId] }
       : { kinds: [kind!], authors: [pubkey!], "#d": [address!.split(":").slice(2).join(":")] };
+    await this.#collectEvent(relays, filter);
+    // If the page names the recipient, nothing important depends on the event.
+    if (this.event || !pubkey || this.#params.pubkey || this.#signal.aborted) return this.event;
+
+    // Many posts are only on the relays that their author writes to. An nevent can name a wrong
+    // author, but then those relays just don't have the event.
+    const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...relays], {
+      timeoutMs: ADDRESS_TIMEOUT_MS,
+      signal: this.#signal,
+    });
+    await this.#collectEvent(list ? writeRelays(list).filter((relay) => !relays.includes(relay)) : [], filter);
+    return this.event;
+  }
+
+  async #collectEvent(relays: string[], filter: Filter): Promise<void> {
+    const enough = new AbortController();
+    const stop = () => enough.abort();
+    this.#signal.addEventListener("abort", stop);
     await this.#client.collect(
       relays,
       filter,
       (event) => {
         if (supersedes(event, this.event)) this.event = event;
         // An event id names exactly one event, so the first answer is enough.
-        if (eventId) stop();
+        if (filter.ids) stop();
       },
-      { timeoutMs: eventId ? RELAY_TIMEOUT_MS : ADDRESS_TIMEOUT_MS, signal: enough.signal },
+      { timeoutMs: filter.ids ? RELAY_TIMEOUT_MS : ADDRESS_TIMEOUT_MS, signal: enough.signal },
     );
     this.#signal.removeEventListener("abort", stop);
-    return this.event;
   }
 
   #fail(error: unknown): void {

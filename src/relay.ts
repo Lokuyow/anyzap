@@ -35,34 +35,47 @@ export function createRelayClient(): RelayClient {
       if (relays.length === 0 || signal?.aborted) return Promise.resolve(false);
 
       return new Promise((resolve) => {
+        const seen = new Set<string>();
+        const subscriptions: Array<{ close(): void }> = [];
+        let waiting = 0;
+        let answered = false;
         let done = false;
-        let subscription: { close(): void } | undefined;
-        const finish = (answered: boolean) => {
+        const finish = (result: boolean) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
-          subscription?.close();
-          resolve(answered);
+          for (const subscription of subscriptions) subscription.close();
+          resolve(result);
         };
         const onAbort = () => finish(true);
         // The pool limits connecting and answering separately, so limit the sum here.
-        const timer = setTimeout(() => finish(true), timeoutMs);
+        const timer = setTimeout(() => finish(answered), timeoutMs);
         signal?.addEventListener("abort", onAbort);
 
-        let failures = 0;
-        subscription = pool.subscribe(relays, filter, {
-          maxWait: timeoutMs,
-          onevent: (event) => {
-            if (!done) onEvent(event);
-          },
-          // Also called when the last relay fails, just before onclose.
-          oneose: () => queueMicrotask(() => finish(failures === 0)),
-          onclose: (reasons) => {
-            failures = reasons.length;
-          },
-        });
-        if (done) subscription.close();
+        // One subscription for each relay, because the pool doesn't say which of several answered.
+        for (const relay of relays) {
+          let failed = false;
+          waiting++;
+          const subscription = pool.subscribe([relay], filter, {
+            maxWait: timeoutMs,
+            alreadyHaveEvent: (id) => seen.has(id),
+            onevent: (event) => {
+              if (done) return;
+              seen.add(event.id);
+              answered = true;
+              onEvent(event);
+            },
+            // Also called when the relay fails, just before onclose.
+            oneose: () =>
+              queueMicrotask(() => {
+                answered ||= !failed;
+                if (--waiting === 0) finish(answered);
+              }),
+            onclose: () => (failed = true),
+          });
+          subscriptions.push(subscription);
+        }
       });
     },
 

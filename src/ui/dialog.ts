@@ -1,5 +1,5 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { DEFAULT_RELAYS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
+import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
 import { h, setAccent } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { requestInvoice } from "../lnurl.ts";
@@ -38,6 +38,7 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #invoice: InvoiceView;
   /** The invoice whose receipt we are waiting for. */
   #pending: { bolt11: string; providerKey: string; recipient: string } | undefined;
+  readonly #extensionTimer: ReturnType<typeof setInterval>;
   #refreshTimer: ReturnType<typeof setInterval> | undefined;
   /** Counts up when the person leaves the form, so that a Zap they walked away from isn't paid. */
   #attempt = 0;
@@ -109,6 +110,7 @@ export class ZapDialog implements ZapDialogHandle {
     setAccent(this.#dialog, options.color);
 
     this.#show(options.view ?? "list");
+    this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
     document.body.append(this.#host);
     this.#dialog.showModal();
     this.#focus();
@@ -157,7 +159,7 @@ export class ZapDialog implements ZapDialogHandle {
       this.#focus();
     });
     this.#zapButton.addEventListener("click", () => {
-      this.#recipient.retry();
+      if (this.#recipient.retry()) this.#send.clearError();
       this.#show("send");
       this.#focus();
     });
@@ -190,7 +192,6 @@ export class ZapDialog implements ZapDialogHandle {
   #show(view: View): void {
     for (const [name, element] of Object.entries(this.#views)) element.hidden = name !== view;
     this.#back.hidden = view === "list";
-    if (view === "send") this.#send.refresh();
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
   }
@@ -258,6 +259,7 @@ export class ZapDialog implements ZapDialogHandle {
 
   #dispose(): void {
     clearInterval(this.#refreshTimer);
+    clearInterval(this.#extensionTimer);
     this.#invoice.clear();
     this.#abort.abort();
     this.#feed.close();

@@ -4,6 +4,9 @@ import type { Target } from "./target.ts";
 import type { NostrEvent } from "./types.ts";
 import { parseReceipt, type ZapReceipt } from "./zap.ts";
 
+/** The wallet's clock can be behind the visitor's, or the visitor's can be fast. */
+const CLOCK_MARGIN_SECONDS = 10 * 60;
+
 export type PageResult = "more" | "end" | "unreachable";
 
 /** Reads the Zap receipts of one target: older ones page by page, and new ones as they come. */
@@ -76,8 +79,7 @@ export class ZapFeed {
     const filter = this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : this.#target.receiptFilter;
     this.#stopLive = this.#client.subscribe(
       this.#relays,
-      // The wallet's clock can be a little behind ours.
-      { ...filter, since: this.#openedAt - 60 },
+      { ...filter, since: this.#openedAt - CLOCK_MARGIN_SECONDS },
       (event) => this.#take(event),
     );
   }

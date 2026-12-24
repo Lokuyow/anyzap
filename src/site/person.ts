@@ -2,13 +2,11 @@ import { npubEncode } from "nostr-tools/nip19";
 import { DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "../config.ts";
 import { h } from "../dom.ts";
 import { ZapError } from "../lnurl.ts";
-import { readRelays, supersedes } from "../profiles.ts";
+import { findRelayList, readRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
-import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
 import { parseNpub, resolveTarget, shorten } from "../target.ts";
 import { explain, type Text } from "../text.ts";
-import type { NostrEvent } from "../types.ts";
 import { avatar, setAvatar } from "../ui/avatar.ts";
 import type { SiteText } from "./text.ts";
 
@@ -112,15 +110,10 @@ export class PersonCard {
  * send them, since other apps have Zap receipts published there. Empty if the usual ones will do.
  */
 export async function relaysFor(pubkey: string, signal: AbortSignal): Promise<string[]> {
-  let newest: NostrEvent | undefined;
-  await sharedStores().client.collect(
-    cleanRelays([...PROFILE_RELAYS, ...DEFAULT_RELAYS]),
-    { kinds: [10002], authors: [pubkey] },
-    (event) => {
-      if (supersedes(event, newest)) newest = event;
-    },
-    { timeoutMs: RELAY_TIMEOUT_MS, signal },
-  );
-  const extra = (newest ? readRelays(newest) : []).filter((relay) => !DEFAULT_RELAYS.includes(relay));
+  const list = await findRelayList(sharedStores().client, pubkey, [...PROFILE_RELAYS, ...DEFAULT_RELAYS], {
+    timeoutMs: RELAY_TIMEOUT_MS,
+    signal,
+  });
+  const extra = (list ? readRelays(list) : []).filter((relay) => !DEFAULT_RELAYS.includes(relay));
   return extra.length > 0 ? [...DEFAULT_RELAYS, ...extra.slice(0, EXTRA_RELAYS)] : [];
 }

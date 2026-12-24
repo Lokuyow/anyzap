@@ -39,8 +39,9 @@ export class SendView {
   readonly #text: Text;
   #provider: ZapProvider | undefined;
   #busy = false;
-  /** Fixed while the form is open, so that what it says about the name stays true. */
   #canSign = false;
+  /** Something was entered, so what the form says about the name may have been read. */
+  #touched = false;
 
   readonly element: HTMLFormElement;
 
@@ -68,6 +69,7 @@ export class SendView {
       this.#error,
       this.#submit,
     );
+    this.element.addEventListener("input", () => (this.#touched = true));
     this.element.addEventListener("submit", (event) => {
       event.preventDefault();
       const request = this.#read();
@@ -80,13 +82,21 @@ export class SendView {
         this.#update();
       });
     });
+    this.#anonymousLabel.hidden = true;
+    this.#update();
     this.refresh();
   }
 
-  /** Extensions can appear after the page has loaded, so look again each time the form opens. */
+  /**
+   * Looks for an extension that can sign. It can appear after the form has opened, and by then the
+   * form may have promised to be anonymous. The person has to break that promise themselves.
+   */
   refresh(): void {
-    this.#canSign = Boolean(window.nostr);
-    this.#anonymousLabel.hidden = !this.#canSign;
+    const canSign = Boolean(window.nostr);
+    if (canSign === this.#canSign || this.#busy) return;
+    this.#canSign = canSign;
+    if (canSign && this.#touched) this.#anonymous.checked = true;
+    this.#anonymousLabel.hidden = !canSign;
     this.#update();
   }
 
@@ -94,6 +104,7 @@ export class SendView {
   reset(): void {
     this.#amount.value = "";
     this.#comment.value = "";
+    this.#touched = false;
     this.#update();
   }
 
@@ -140,7 +151,13 @@ export class SendView {
     this.#error.textContent = message;
   }
 
+  /** Something that failed is being tried again. */
+  clearError(): void {
+    this.#error.textContent = "";
+  }
+
   #setAmount(sats: number): void {
+    this.#touched = true;
     this.#amount.value = String(sats);
     this.#update();
   }
