@@ -109,10 +109,10 @@ test("marks a receipt that the recipient's wallet didn't sign, and gives it no c
   const w = world([zap(1000), zap(9_000_000_000, { wallet: stranger })]);
   const page = await w.page(browser, listButton);
   await page.click("#open");
-  await page.locator(".other-wallet:visible").waitFor();
-  assert.equal(await page.locator(".other-wallet:visible").count(), 1);
+  await page.locator(".unverified:visible").waitFor();
+  assert.equal(await page.locator(".unverified:visible").count(), 1);
   assert.equal(await page.locator(".zap-amount-10k").count(), 0);
-  await shoot(page, "5-other-wallet");
+  await shoot(page, "5-unverified");
 });
 
 test("signs with the extension, and pays with WebLN", async () => {
@@ -411,6 +411,61 @@ test("fits small screens, and survives a double click", async () => {
     assert.ok(await fits());
     await shoot(page, `10-${name}-invoice`);
     await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+  }
+});
+
+test("marks a Zap that somebody sent to themselves, though the same provider signed it", async () => {
+  const w = world([
+    zap(21_000, { extraTags: [["e", post.id]] }),
+    // Carol's wallet is with Alice's provider. She names Alice's post, but pays herself.
+    receipt({ wallet, sender: carol, recipient: carol.pubkey, msats: 9_000_000_000, extraTags: [["e", post.id]] }),
+  ]);
+  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(post.id)}" data-anyzap-relays="${ONE}"`));
+  await page.click("#open");
+  await page.locator(".unverified:visible").waitFor();
+  assert.match(await text(page, ".zap-list-item:has(.unverified:not([hidden]))"), /9,000,000/);
+  assert.equal(await page.locator(".unverified:visible").count(), 1);
+  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
+});
+
+test("shows no receipt as verified when the recipient's wallet can't be asked", async () => {
+  const w = world([zap(10_000_000)]);
+  w.relays[PROFILES]!.events = [profileEvent(alice, { name: "Alice", lud16: "alice@gone.test" })];
+  const page = await w.page(browser, listButton);
+  await page.click("#open");
+  await page.locator(".unverified:visible").waitFor();
+  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
+});
+
+test("keeps its word about the name when an extension appears late", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  await page.exposeFunction("signAsBob", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(bob, event));
+  await page.click("#open");
+  await page.getByText("Your name won't be shown").waitFor();
+  await page.evaluate(() => {
+    window.nostr = { getPublicKey: async () => "", signEvent: (event) => (window as any).signAsBob(event) };
+  });
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "21", exact: true }).click();
+  assert.ok(await page.getByText("Your name won't be shown").isVisible());
+  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.notEqual(w.orders[0]!.request.pubkey, bob.pubkey);
+  assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
+});
+
+test("doesn't follow a link or send a form on the way to the dialog", async () => {
+  const page = await world().page(
+    browser,
+    `<a id="link" href="/elsewhere" data-anyzap-target="${npub}">Zap</a><form action="/sent"><button id="inside" data-anyzap-target="${npub}">Zap</button></form>`,
+  );
+  for (const id of ["#link", "#inside"]) {
+    await page.click(id);
+    await page.locator("dialog").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/");
+    await page.keyboard.press("Escape");
     await page.locator("dialog").waitFor({ state: "detached" });
   }
 });

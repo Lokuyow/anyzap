@@ -9,7 +9,7 @@ import { zapReceivers } from "./zap.ts";
 export interface RecipientListener {
   onProfile?(profile: Profile, pubkey: string): void;
   /** Called with undefined while the wallet is being looked up. */
-  onProvider(provider: ZapProvider | undefined): void;
+  onProvider(provider: ZapProvider | undefined, pubkey: string): void;
   /** The post asks to split Zaps between several people, which this widget doesn't do. */
   onSplit?(count: number): void;
   /** The recipient is only the contact that a relay names. */
@@ -33,6 +33,7 @@ export class Recipient {
   readonly #profiles: ProfileStore;
   readonly #listener: RecipientListener;
   readonly #signal: AbortSignal;
+  #pubkey: string | undefined;
   #profile: Profile | undefined;
   #endpointUrl: string | undefined;
   #provider: Promise<ZapProvider> | undefined;
@@ -67,7 +68,7 @@ export class Recipient {
 
   /** Asks the wallet again if it couldn't be reached before. */
   retry(): void {
-    if (this.#profile && !this.#provider) this.#useWallet(this.#profile);
+    if (this.#profile && !this.#provider) this.#useWallet(this.#profile, this.#pubkey!);
   }
 
   async #resolve(
@@ -93,8 +94,9 @@ export class Recipient {
         pubkey = only.pubkey;
         if (only.relay) profileRelays = [...relays, ...cleanRelays([only.relay], { publicOnly: true })];
       } else {
-        // The signed event itself is better evidence of its author than a hint in the identifier.
-        pubkey = event?.pubkey ?? target.pubkey;
+        // Anyone can write any author into an nevent, so only the signed event itself says who
+        // gets the money for a post.
+        pubkey = event?.pubkey ?? (target.type === "event" ? undefined : target.pubkey);
         if (receivers.length > 1 && !this.#signal.aborted) this.#listener.onSplit?.(receivers.length);
       }
     }
@@ -102,9 +104,10 @@ export class Recipient {
     if (this.#signal.aborted) return pubkey;
 
     const unwatch = this.#profiles.watch(pubkey, (profile) => {
+      this.#pubkey = pubkey;
       this.#profile = profile;
       this.#listener.onProfile?.(profile, pubkey);
-      this.#useWallet(profile);
+      this.#useWallet(profile, pubkey);
     });
     this.#signal.addEventListener("abort", unwatch);
     await Promise.all([lookup, this.#profiles.load(pubkey, profileRelays, { force })]);
@@ -113,19 +116,19 @@ export class Recipient {
     return pubkey;
   }
 
-  #useWallet(profile: Profile): void {
+  #useWallet(profile: Profile, pubkey: string): void {
     const endpoint = payEndpoint(profile);
     if (endpoint && endpoint.url === this.#endpointUrl && this.#provider) return;
     this.#endpointUrl = endpoint?.url;
     this.#provider = undefined;
-    this.#listener.onProvider(undefined);
+    this.#listener.onProvider(undefined, pubkey);
     if (!endpoint) return;
 
     const provider = findProvider(endpoint);
     this.#provider = provider;
     provider.then(
       (value) => {
-        if (this.#provider === provider && !this.#signal.aborted) this.#listener.onProvider(value);
+        if (this.#provider === provider && !this.#signal.aborted) this.#listener.onProvider(value, pubkey);
       },
       (error: unknown) => {
         if (this.#provider !== provider) return;

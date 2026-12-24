@@ -3,11 +3,15 @@ import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
 
+const MAX_CLOCK_ERROR_SECONDS = 60 * 60;
+
 export interface ZapReceipt {
   id: string;
   createdAt: number;
   /** Who signed the receipt: normally the recipient's wallet provider. */
   signer: string;
+  /** Who the sender meant to pay. */
+  recipient?: string;
   /** Who sent the Zap, or undefined if they sent it anonymously. */
   sender?: string;
   comment: string;
@@ -17,6 +21,19 @@ export interface ZapReceipt {
   zappedEventId?: string;
   zappedAddress?: string;
 }
+
+/** Who receives the Zaps, and the key that their wallet provider signs receipts with. */
+export interface Payee {
+  pubkey: string;
+  signer: string;
+}
+
+/**
+ * Whether a receipt comes from the payee's provider and is about them. Many people share one
+ * provider, so its signature alone could also belong to a Zap that somebody sent to themselves.
+ */
+export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boolean =>
+  signer === payee.signer && recipient === payee.pubkey;
 
 export function buildZapRequest(params: {
   target: Target;
@@ -66,10 +83,12 @@ export async function signWithExtension(template: EventTemplate): Promise<NostrE
  * Reads a Zap receipt (NIP-57), or returns undefined if it doesn't hold together: the Zap
  * request inside must be signed, be about the same target, and name the invoice's amount.
  *
- * This doesn't show that anyone paid. Compare `signer` with the provider's key for that.
+ * This doesn't show who issued the receipt. That is what `isVerified` is for.
  */
 export function parseReceipt(event: NostrEvent, target: Target): ZapReceipt | undefined {
   if (event.kind !== 9735) return undefined;
+  // A date in the future would keep a receipt at the top of the list for good.
+  if (event.created_at > Date.now() / 1000 + MAX_CLOCK_ERROR_SECONDS) return undefined;
   const invoice = tagValue(event, "bolt11");
   const description = tagValue(event, "description");
   if (!invoice || !description) return undefined;
@@ -93,6 +112,7 @@ export function parseReceipt(event: NostrEvent, target: Target): ZapReceipt | un
     id: event.id,
     createdAt: event.created_at,
     signer: event.pubkey,
+    recipient: tagValue(request, "p"),
     sender: request.tags.some((tag) => tag[0] === "anon") ? undefined : request.pubkey,
     comment: request.content.trim(),
     msats,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { npubEncode, noteEncode, nsecEncode } from "nostr-tools/nip19";
+import { neventEncode, npubEncode, noteEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
@@ -256,4 +256,15 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   await page.evaluate(() => (location.hash = "#target=https://redcross.test"));
   await page.getByText("このリンクは正しくない").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
+});
+
+test("a shared link can't claim to be the author of a post that isn't found", async () => {
+  const w = world();
+  w.relays["wss://empty.test"] = { events: [] };
+  w.relays["wss://purplepag.es"]!.events.push(profileEvent(carol, { name: "Alice", lud16: "carol@good.wallet.test" }));
+  const target = neventEncode({ id: "ab".repeat(32), author: carol.pubkey });
+  const page = await w.page(browser, "", { path: `anyzap/zap/#target=${target}&relays=wss://empty.test`, locale: "ja-JP" });
+  await page.locator("dialog .error").getByText("Zapする投稿がリレーに見つかりませんでした").waitFor();
+  assert.equal(await page.getByText("carol@good.wallet.test").count(), 0);
+  assert.ok(await page.locator(".send-view .primary-button").isDisabled());
 });

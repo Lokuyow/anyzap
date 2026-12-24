@@ -75,15 +75,16 @@ With the script tag, the same function is `window.anyzap.openZapDialog`.
 - **Before sending,** the form says what everyone will be able to see.
 - **The new Zap appears in the list** when the recipient's wallet publishes the receipt to one of the relays.
 - **Profiles** are shown as soon as one relay answers and replaced whenever a newer version arrives. The relays that a person writes to ([NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)) are asked as well. A Zap goes to the Lightning address in the newest profile found.
-- **Receipts are checked, but they are no proof of payment.** One whose Zap request isn't validly signed, or names another amount or recipient than it should, is left out. A receipt is still only the word of the recipient's wallet service.
-- **"another wallet"** marks receipts that weren't signed by the recipient's current wallet provider. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page.
+- **Receipts are checked, but they are no proof of payment.** One whose Zap request isn't validly signed, or names another amount or recipient than it should, is left out. A receipt is still only the word of the recipient's wallet service, and some services sign receipts without checking who was paid.
+- **"unverified"** marks receipts that weren't signed by the recipient's current wallet provider, or that name somebody else as the recipient. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page.
 - **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
+- **A post that no relay has** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there.
 - **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
 - **A relay without `to`** is asked for the contact in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). A contact isn't necessarily who takes the money, so the visitor has to confirm that account before sending.
 
 ### What visitors' browsers connect to
 
-The relays, the profile relays, the recipient's Lightning address server, and the servers that host the pictures of the people shown. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+The relays, the profile relays, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
 
 ### Links from the setup page
 

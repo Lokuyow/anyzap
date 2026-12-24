@@ -13,6 +13,7 @@ export class ZapFeed {
   #target: Target | undefined;
   readonly #relays: string[];
   readonly #onReceipt: (receipt: ZapReceipt) => void;
+  /** Event ids, and payments as "signer invoice". */
   readonly #seen = new Set<string>();
   readonly #abort = new AbortController();
   readonly #openedAt = Math.floor(Date.now() / 1000);
@@ -100,7 +101,11 @@ export class ZapFeed {
     if (!this.#target || this.#abort.signal.aborted || this.#seen.has(event.id)) return false;
     this.#seen.add(event.id);
     const receipt = parseReceipt(event, this.#target);
-    if (receipt) this.#onReceipt(receipt);
+    if (!receipt) return true;
+    // Some wallets publish more than one receipt for the same payment.
+    const payment = `${receipt.signer} ${receipt.invoice}`;
+    if (!this.#seen.has(payment)) this.#onReceipt(receipt);
+    this.#seen.add(payment);
     return true;
   }
 }

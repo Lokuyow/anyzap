@@ -39,6 +39,8 @@ export class SendView {
   readonly #text: Text;
   #provider: ZapProvider | undefined;
   #busy = false;
+  /** Fixed while the form is open, so that what it says about the name stays true. */
+  #canSign = false;
 
   readonly element: HTMLFormElement;
 
@@ -83,7 +85,8 @@ export class SendView {
 
   /** Extensions can appear after the page has loaded, so look again each time the form opens. */
   refresh(): void {
-    this.#anonymousLabel.hidden = !window.nostr;
+    this.#canSign = Boolean(window.nostr);
+    this.#anonymousLabel.hidden = !this.#canSign;
     this.#update();
   }
 
@@ -163,7 +166,7 @@ export class SendView {
   }
 
   get #isAnonymous(): boolean {
-    return !window.nostr || this.#anonymous.checked;
+    return !this.#canSign || this.#anonymous.checked;
   }
 
   #update(): void {
@@ -176,7 +179,7 @@ export class SendView {
     this.#submit.classList.toggle("busy", this.#busy);
     const { gettingInvoice, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
     const note = this.#isAnonymous ? publicAnonymous : publicNamed;
-    this.#publicNote.textContent = window.nostr ? note : `${noExtension} ${note}`;
+    this.#publicNote.textContent = this.#canSign ? note : `${noExtension} ${note}`;
     this.#submit.textContent = this.#busy ? gettingInvoice : sats > 0 ? zapAmount(formatNumber(sats)) : zap;
   }
 }

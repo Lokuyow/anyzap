@@ -2,7 +2,7 @@ import { npubEncode } from "nostr-tools/nip19";
 import { DEFAULT_RELAYS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
 import { h, setAccent } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
-import { requestInvoice, type ZapProvider } from "../lnurl.ts";
+import { requestInvoice } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { Recipient } from "../recipient.ts";
 import { ReferenceLoader } from "../references.ts";
@@ -85,12 +85,16 @@ export class ZapDialog implements ZapDialogHandle {
       signal,
       listener: {
         onProfile: (profile, pubkey) => this.#send.setProfile(profile, npubEncode(pubkey)),
-        onProvider: (provider) => this.#onProvider(provider),
+        onProvider: (provider, pubkey) => {
+          this.#send.setProvider(provider);
+          this.#list.setPayee(provider && { pubkey, signer: provider.nostrPubkey });
+        },
         onSplit: (count) => this.#send.showSplit(count),
         onContact: () => this.#send.askToConfirm(),
         onError: (error) => {
           this.#send.showError(explain(error, text));
           this.#send.setProvider(undefined);
+          this.#list.setPayee(null);
         },
       },
     });
@@ -201,11 +205,6 @@ export class ZapDialog implements ZapDialogHandle {
     clearInterval(this.#refreshTimer);
     this.#feed.expectFrom(pending?.recipient);
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
-  }
-
-  #onProvider(provider: ZapProvider | undefined): void {
-    this.#send.setProvider(provider);
-    this.#list.setProviderKey(provider?.nostrPubkey);
   }
 
   async #requestZap({ msats, comment, anonymous }: SendRequest): Promise<void> {

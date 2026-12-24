@@ -88,7 +88,7 @@ test("shows supporters on the page, and a new one as soon as the Zap arrives", a
 
   await page.locator(".supporters").click();
   await page.locator(".zap-list-item").nth(2).waitFor();
-  await page.locator(".other-wallet:visible").waitFor();
+  await page.locator(".unverified:visible").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 

@@ -5,7 +5,7 @@ import { PAGE_SIZE } from "../../src/config.ts";
 import { ZapFeed } from "../../src/feed.ts";
 import { parseTarget } from "../../src/target.ts";
 import type { NostrEvent } from "../../src/types.ts";
-import { person, receipt } from "../fixtures.ts";
+import { now, person, receipt, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
 const alice = person();
@@ -41,4 +41,13 @@ test("gets past a second that holds a full page", async () => {
 test("says when no relay can be reached", async () => {
   const { client } = fakeClient({});
   assert.equal(await new ZapFeed(client, target, ["wss://gone.test"], () => {}).loadMore(), "unreachable");
+});
+
+test("counts a payment once, though the wallet published two receipts, and drops dates in the future", async () => {
+  const first = zapAt(500);
+  const again = sign(wallet, { kind: 9735, tags: first.tags, created_at: 501 });
+  const forged = sign(sender, { kind: 9735, tags: first.tags, created_at: 502 });
+  const future = [zapAt(now() + 100_000), zapAt(9e15)];
+  const seen = await readAll({ "wss://one.test": { events: [first, again, forged, ...future] } });
+  assert.deepEqual([...seen].sort(), [again.id, forged.id].sort());
 });

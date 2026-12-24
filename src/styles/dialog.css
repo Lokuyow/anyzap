@@ -318,7 +318,7 @@ time {
   flex-shrink: 0;
 }
 
-.other-wallet {
+.unverified {
   flex-shrink: 0;
   color: #8a4b00;
   cursor: help;

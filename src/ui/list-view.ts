@@ -9,7 +9,7 @@ import type { ProfileStore } from "../profiles.ts";
 import type { ReferenceLoader } from "../references.ts";
 import { shorten } from "../target.ts";
 import { explain, type Language, type Text } from "../text.ts";
-import type { ZapReceipt } from "../zap.ts";
+import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -39,7 +39,7 @@ export class ListView {
   /** Always the last row: the spinner, or what to say when there is nothing to show. */
   readonly #end = h("li", { class: "list-end" });
   readonly #observer: IntersectionObserver;
-  #providerKey: string | undefined;
+  #payee: Payee | null | undefined;
   #failure = "";
 
   readonly element = h("ul", { class: "dialog-zap-list", tabIndex: 0 }, this.#end);
@@ -71,9 +71,12 @@ export class ListView {
     if (this.#end.classList.contains("empty")) this.#showEnd("nothing");
   }
 
-  /** Marks the receipts that the recipient's current wallet provider didn't sign. */
-  setProviderKey(key: string | undefined): void {
-    this.#providerKey = key;
+  /**
+   * Marks the receipts that can't be shown to come from the recipient's current wallet provider.
+   * Undefined means that the provider is still being looked up, and null that it wasn't found.
+   */
+  setPayee(payee: Payee | null | undefined): void {
+    this.#payee = payee;
     this.#items.forEach((item) => this.#markSigner(item));
   }
 
@@ -86,15 +89,15 @@ export class ListView {
   }
 
   /**
-   * Anyone can publish a receipt that names any amount, so a signer we don't know gets no color.
-   * It isn't hidden, because receipts from a wallet used earlier look just the same.
+   * Anyone can publish a receipt that names any amount, so only a verified one gets a color.
+   * The others aren't hidden, because receipts from a wallet used earlier look just the same.
    */
   #markSigner({ receipt, element, mark }: Item): void {
-    const known = this.#providerKey === undefined || receipt.signer === this.#providerKey;
-    mark.hidden = known;
+    const verified = Boolean(this.#payee && isVerified(receipt, this.#payee));
+    mark.hidden = verified || this.#payee === undefined;
     const sats = receipt.msats / 1000;
     for (const [minimum, name] of AMOUNT_CLASSES) {
-      const applies = known && this.#options.amountColors && sats >= minimum;
+      const applies = verified && this.#options.amountColors && sats >= minimum;
       element.classList.toggle(name, applies && !AMOUNT_CLASSES.some(([other]) => other > minimum && sats >= other));
     }
   }
@@ -162,7 +165,7 @@ export class ListView {
 
     const date = new Date(createdAt * 1000);
     const time = h("time", { dateTime: date.toISOString(), title: date.toLocaleString() }, formatAge(createdAt, language));
-    const mark = h("span", { class: "other-wallet", title: text.otherWalletHint, hidden: true }, text.otherWallet);
+    const mark = h("span", { class: "unverified", title: text.unverifiedHint, hidden: true }, text.unverified);
     const element = h(
       "li",
       { class: "zap-list-item" },

@@ -120,7 +120,7 @@ export async function requestInvoice(provider: ZapProvider, request: NostrEvent,
 
 /** The amount in the readable part of a BOLT 11 mainnet invoice, or undefined if it has none. */
 export function invoiceMsats(invoice: string): number | undefined {
-  const match = invoice.match(/^lnbc(\d+)([munp]?)1/i);
+  const match = invoice.match(/^lnbc(\d+)([munp]?)1[02-9ac-hj-np-z]+$/i);
   if (!match) return undefined;
   const amount = BigInt(match[1]!);
   switch (match[2]!.toLowerCase()) {

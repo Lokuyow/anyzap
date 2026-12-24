@@ -10,7 +10,7 @@ import amountStyles from "../styles/amounts.css";
 import styles from "../styles/supporters.css";
 import { parseNpub, resolveTarget } from "../target.ts";
 import { pickLanguage, textFor, type Text } from "../text.ts";
-import type { ZapReceipt } from "../zap.ts";
+import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 import { ZapDialog } from "./dialog.ts";
 
@@ -81,7 +81,7 @@ class Supporters {
   readonly #receipts: ZapReceipt[] = [];
   readonly #chips = new Map<string, HTMLElement>();
   readonly #relays: string[];
-  #providerKey: string | undefined;
+  #payee: Payee | undefined;
 
   constructor(host: HTMLElement, root: ShadowRoot, options: ZapDialogOptions) {
     this.#options = options;
@@ -147,9 +147,9 @@ class Supporters {
       force: false,
       signal,
       listener: {
-        onProvider: (provider) => {
+        onProvider: (provider, pubkey) => {
           if (!provider) return;
-          this.#providerKey = provider.nostrPubkey;
+          this.#payee = { pubkey, signer: provider.nostrPubkey };
           this.#render();
         },
       },
@@ -169,11 +169,12 @@ class Supporters {
   }
 
   /**
-   * Shows only receipts that the recipient's current wallet provider signed. Anyone can publish
+   * Shows only receipts from the recipient's current wallet provider. Anyone can publish
    * a receipt with any amount, and here visitors see it without asking.
    */
   #render(): void {
-    const known = this.#receipts.filter(({ signer }) => signer === this.#providerKey);
+    const payee = this.#payee;
+    const known = payee ? this.#receipts.filter((receipt) => isVerified(receipt, payee)) : [];
     this.#list.replaceChildren(
       ...known.slice(0, MAX_SUPPORTERS).map((receipt) => this.#chip(receipt)),
       ...(known.length > MAX_SUPPORTERS ? [h("span", { class: "more" }, "…")] : []),

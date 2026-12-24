@@ -9,7 +9,7 @@ export interface Target {
   /** Shown as the title, and where that title leads. */
   label: string;
   link: string;
-  /** Known for all but events, where it is only a hint from the identifier. */
+  /** Known for all but events, where it is only an unproven hint from the identifier. */
   pubkey?: string;
   eventId?: string;
   address?: string;
@@ -164,7 +164,8 @@ export function parseNpub(input: string): string {
 /** The web page or relay that the address of a Zap receipt names, if it names one. */
 export function externalOf(address: string): { label: string; link: string } | undefined {
   const url = address.match(/^39735:[0-9a-f]{64}:((?:https|wss):\/\/.+)$/)?.[1];
-  return url && URL.canParse(url) ? describeExternal(url) : undefined;
+  // The parser encodes characters that could disguise the address.
+  return url && URL.canParse(url) ? describeExternal(new URL(url).href.replace(/\/$/, "")) : undefined;
 }
 
 /** One spelling for every address of a relay, like that of a web page: no slash at the end. */

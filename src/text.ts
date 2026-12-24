@@ -17,9 +17,9 @@ const en = {
   retry: "Try again",
   anonymousSender: "anonymous",
   nameless: "nameless",
-  otherWallet: "another wallet",
-  otherWalletHint:
-    "Signed by a wallet other than the recipient's current one. It may be a wallet they used before, or the Zap may be fake.",
+  unverified: "unverified",
+  unverifiedHint:
+    "This can't be shown to come from the recipient's current wallet. It may be from a wallet they used before, for somebody else, or fake.",
   openPost: "Open the zapped post",
 
   amount: "Amount in sats",
@@ -38,7 +38,7 @@ const en = {
   range: (min: string, max: string) => `The recipient's wallet accepts ${min} to ${max} sats.`,
 
   payTo: (address: string) => `to ${address}`,
-  waiting: "Waiting for the payment...",
+  waiting: "Waiting for the payment... If you have paid already, you can close this. Don't pay again.",
   copy: "Copy invoice",
   copied: "Copied!",
   copyFailed: "Couldn't copy",
@@ -85,9 +85,9 @@ const ja: Text = {
   retry: "もう一度試す",
   anonymousSender: "匿名",
   nameless: "名前なし",
-  otherWallet: "別のウォレット",
-  otherWalletHint:
-    "受取人が今使っているウォレットの署名ではありません。以前のウォレットに届いたものか、偽のZapの可能性があります。",
+  unverified: "未確認",
+  unverifiedHint:
+    "受取人が今使っているウォレットから出たものだと確認できません。以前のウォレットや別の人に届いたものか、偽のZapの可能性があります。",
   openPost: "Zapされた投稿を開く",
 
   amount: "金額（sats）",
@@ -105,7 +105,7 @@ const ja: Text = {
   range: (min, max) => `受取人のウォレットが受け取れるのは${min}〜${max} satsです。`,
 
   payTo: (address) => `宛先: ${address}`,
-  waiting: "支払いを待っています...",
+  waiting: "支払いを待っています... 支払い済みなら閉じてかまいません。もう一度払う必要はありません。",
   copy: "インボイスをコピー",
   copied: "コピーしました",
   copyFailed: "コピーできませんでした",

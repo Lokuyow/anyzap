@@ -18,6 +18,8 @@ function onClick(event: MouseEvent): void {
   if (!button) return;
   try {
     openZapDialog(readOptions(button));
+    // A link can lead somewhere for visitors without the script, and a button can be in a form.
+    event.preventDefault();
   } catch (error) {
     console.error("[anyzap]", error);
   }
