@@ -66,6 +66,15 @@ test("keeps what is zapped apart from who receives it", () => {
   assert.equal(page.link, "https://example.com/post");
   assert.throws(() => parseTarget("https://example.com/post"), { code: "noRecipient" });
 
+  // Zaps for one account that somebody else receives aren't mixed with either's own.
+  const npub = npubEncode(alice.pubkey);
+  const payee = person().pubkey;
+  assert.deepEqual(parseTarget(npub, payee).receiptFilter, { kinds: [9735], "#a": [`0:${alice.pubkey}:`] });
+  for (const same of [parseTarget(npub), parseTarget(npub, alice.pubkey)]) {
+    assert.equal(same.address, undefined);
+    assert.deepEqual(same.receiptFilter, { kinds: [9735], "#p": [alice.pubkey] });
+  }
+
   const naddr = naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "a:b" });
   assert.equal(parseTarget(` nostr:${naddr} `).address, `30023:${alice.pubkey}:a:b`);
   assert.deepEqual(parseTarget(noteEncode("ab".repeat(32))).receiptFilter, { kinds: [9735], "#e": ["ab".repeat(32)] });

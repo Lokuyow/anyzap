@@ -114,6 +114,20 @@ test("sees the payment though the wallet leaves the address out of its receipt",
   await page.getByText("Your Zap has arrived").waitFor();
 });
 
+test("sees the payment for an account whose Zaps somebody else receives", async () => {
+  const w = world([zap(5_000_000)]);
+  const attributes = element(`target="${npubEncode(carol.pubkey)}" to="${npub}"`);
+  const page = await w.page(browser, attributes);
+  await page.locator(".zap-button").click();
+  await pay21(page);
+  assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", `0:${carol.pubkey}:`]]]);
+  w.payLastOrder(ONE);
+  await page.getByText("Your Zap has arrived").waitFor();
+  await page.reload();
+  await page.locator("any-zap .chip").waitFor();
+  assert.deepEqual(await chips(page), ["21 sats"]);
+});
+
 test("follows changes to the element, and takes its text for the button", async () => {
   const w = world([zap(50_000, ARTICLE), zap(70_000, `39735:${alice.pubkey}:https://site.test/other`)]);
   const page = await w.page(browser, "", { path: "article" });

@@ -42,7 +42,7 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | Attribute | |
 | --- | --- |
 | `target` | What to zap and view: an npub, nprofile, note, nevent or naddr, the `https://` address of a web page, `page` for the page being viewed, or the `wss://` address of a relay. |
-| `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. |
+| `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. |
 | `relays` | (Optional) Comma-separated relays. Received Zaps are read from them, and the receipts of new Zaps are requested on them. |
 | `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
 | `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |

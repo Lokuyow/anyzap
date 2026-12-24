@@ -32,8 +32,9 @@ export interface Target {
 const EXTERNAL_KIND = 39735;
 
 /**
- * Reads what to zap. Who receives it is a separate matter: `recipient` is a pubkey that only a
- * target without an owner on Nostr needs, because its address has to name one.
+ * Reads what to zap. Who receives it is a separate matter: `recipient` is a pubkey that changes
+ * how the Zaps for a person are told apart, and that a target without an owner on Nostr needs,
+ * because its address has to name one.
  */
 export function parseTarget(input: string, recipient?: string): Target {
   const identifier = input.trim().replace(/^nostr:/i, "");
@@ -55,7 +56,12 @@ export function parseTarget(input: string, recipient?: string): Target {
     case "nprofile": {
       const pubkey = decoded.type === "npub" ? decoded.data : decoded.data.pubkey;
       const relayHints = decoded.type === "npub" ? [] : (decoded.data.relays ?? []);
-      return { ...common, type: "profile", pubkey, relayHints, receiptFilter: { kinds, "#p": [pubkey] } };
+      const profile = { ...common, type: "profile", pubkey, relayHints } as const;
+      if (!recipient || recipient === pubkey) return { ...profile, receiptFilter: { kinds, "#p": [pubkey] } };
+      // The "p" tag has to name who is paid, so the account that the Zap is for needs another
+      // place. This is the address of its profile (NIP-01).
+      const address = `0:${pubkey}:`;
+      return { ...profile, address, receiptFilter: { kinds, "#a": [address] } };
     }
     case "note":
       return {
