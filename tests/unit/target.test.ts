@@ -118,8 +118,19 @@ test("reads the page or relay in the address of a receipt, and nothing else", ()
     link: "https://example.com/a:b",
   });
   assert.equal(externalOf(`39735:${alice.pubkey}:wss://relay.example.com`)?.link, "https://relay.example.com");
+  assert.equal(externalOf(`39735:${alice.pubkey}:https://%/`), undefined);
   assert.equal(externalOf(`39735:${alice.pubkey}:https://example.com/\u202Emoc`)?.label, "example.com/%E2%80%AEmoc");
   for (const other of [`30023:${alice.pubkey}:https://example.com`, `39735:${alice.pubkey}:javascript:alert(1)`, npubEncode(alice.pubkey)]) {
     assert.equal(externalOf(other), undefined);
+  }
+});
+
+test("reads them in browsers from before URL.canParse, which the build targets include", () => {
+  const { canParse } = URL;
+  Reflect.deleteProperty(URL, "canParse");
+  try {
+    assert.equal(externalOf(`39735:${alice.pubkey}:https://example.com/a`)?.label, "example.com/a");
+  } finally {
+    URL.canParse = canParse;
   }
 });

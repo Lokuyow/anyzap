@@ -170,8 +170,13 @@ export function parseNpub(input: string): string {
 /** The web page or relay that the address of a Zap receipt names, if it names one. */
 export function externalOf(address: string): { label: string; link: string } | undefined {
   const url = address.match(/^39735:[0-9a-f]{64}:((?:https|wss):\/\/.+)$/)?.[1];
-  // The parser encodes characters that could disguise the address.
-  return url && URL.canParse(url) ? describeExternal(new URL(url).href.replace(/\/$/, "")) : undefined;
+  if (!url) return undefined;
+  try {
+    // The parser encodes characters that could disguise the address.
+    return describeExternal(new URL(url).href.replace(/\/$/, ""));
+  } catch {
+    return undefined;
+  }
 }
 
 /** One spelling for every address of a relay, like that of a web page: no slash at the end. */
