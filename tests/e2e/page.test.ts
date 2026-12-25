@@ -102,7 +102,7 @@ test("goes past a page full of receipts that can't be verified, but not forever"
   const other = await onlyFake.page(browser, element());
   await other.locator("any-zap").getByText("No Zaps could be verified yet.").waitFor();
   assert.equal(pagesAsked(onlyFake), 3);
-  assert.equal(await other.locator("any-zap .card").count(), 0);
+  assert.equal(await other.locator("any-zap .card, any-zap .waiting-bolt").count(), 0);
   await more(other).click();
   await other.locator("any-zap").getByRole("button", { name: "See the unverified Zaps" }).click();
   await other.locator(".dialog-list .unverified:visible").first().waitFor();
@@ -147,6 +147,7 @@ test("says when no relay answers, and tries again", async () => {
   w.relays[ONE]!.down = true;
   const page = await w.page(browser, element());
   await page.locator("any-zap").getByText("Couldn't reach the relays.").waitFor();
+  assert.equal(await page.locator(".waiting-bolt").count(), 0);
   w.relays[ONE]!.down = false;
   await page.locator("any-zap").getByRole("button", { name: "Try again" }).click();
   await page.locator("any-zap .card").nth(1).waitFor();
@@ -165,6 +166,28 @@ test("says when no relay answers, and tries again", async () => {
   await more(other).click();
   await other.locator("any-zap .card").nth(7).waitFor();
   assert.equal(await other.locator("any-zap").getByText("Couldn't reach the relays.").count(), 0);
+});
+
+test("a little bolt waits for the first Zap, stands still for those who want that, and leaves when it arrives", async () => {
+  const w = world();
+  const page = await w.page(browser, element());
+  await page.locator("any-zap .waiting-bolt").waitFor();
+  // The same height as while it loads, so that the page stays in place.
+  assert.equal(await heightOf(page, "any-zap .empty"), 110);
+  await shoot(page, "46-empty");
+  await page.locator("any-zap").evaluate((node) => (node as any).open("list"));
+  const bolt = page.locator(".dialog-list .waiting-bolt");
+  await bolt.waitFor();
+  assert.equal(await bolt.getAttribute("aria-hidden"), "true");
+  const moves = () => bolt.evaluate((svg) => svg.getAnimations({ subtree: true }).length);
+  assert.ok((await moves()) > 0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await moves(), 0);
+
+  w.publish(ONE, zap(21));
+  await page.locator(".dialog-list .card").waitFor();
+  await page.locator("any-zap .card").first().waitFor();
+  assert.equal(await page.locator(".waiting-bolt").count(), 0);
 });
 
 test("the row stays one line, however many Zaps there are, and opens the list", async () => {

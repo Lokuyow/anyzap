@@ -3,6 +3,7 @@ import type { ZapFeed } from "../feed.ts";
 import { explain } from "../text.ts";
 import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
+import { waitingBolt } from "./waiting-bolt.ts";
 
 export interface ListViewOptions extends CardContext {
   feed: ZapFeed;
@@ -111,11 +112,12 @@ export class ListView {
     const { text } = this.#options;
     this.#end.className = `list-end ${state}`;
     this.#end.hidden = state === "nothing";
+    this.element.classList.toggle("is-empty", state === "empty");
     const contents: Record<typeof state, Node[]> = {
       loading: [h("div", { class: "loading-spinner", role: "img", label: text.loading })],
       nothing: [],
       failed: [h("div", { role: "alert" }, this.#failure)],
-      empty: text.empty.map((line) => h("div", {}, line)),
+      empty: [waitingBolt(), ...text.empty.map((line) => h("div", {}, line))],
       unreachable: [
         h("div", { role: "alert" }, text.unreachable),
         h("button", { type: "button", class: "secondary-button", onclick: () => void this.#loadMore() }, text.retry),

@@ -10,6 +10,7 @@ import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
 import commonStyles from "../styles/common.css";
 import styles from "../styles/page.css";
+import boltStyles from "../styles/waiting-bolt.css";
 import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
 import { explain, pickLanguage, textFor, type Language, type Text } from "../text.ts";
 import { themeOf, themeSensor } from "../theme.ts";
@@ -133,7 +134,7 @@ class Widget {
     applyTheme();
     look.append(themeSensor(applyTheme));
     setButtonColor(look, options.color);
-    root.replaceChildren(h("style", {}, commonStyles + styles), look);
+    root.replaceChildren(h("style", {}, commonStyles + boltStyles + styles), look);
     if (this.#view) this.#loadWhenSeen();
   }
 

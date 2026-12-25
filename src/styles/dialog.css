@@ -206,6 +206,11 @@ header {
   &:focus-visible {
     outline-offset: -2px;
   }
+
+  /* The bolt and the words under it stand in the middle of the free space. */
+  &.is-empty {
+    align-content: center;
+  }
 }
 
 .card.just-arrived {
@@ -236,6 +241,11 @@ header {
     gap: 2px;
     font-size: 18px;
     font-weight: 900;
+  }
+
+  & .waiting-bolt {
+    width: 180px;
+    margin-bottom: 20px;
   }
 }
 

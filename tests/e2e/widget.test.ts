@@ -411,6 +411,7 @@ test("says so when the recipient can't receive Zaps, or no relay answers", async
   const page = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="wss://gone.test"`));
   await page.click("#open");
   await page.getByText("Couldn't reach the relays.").waitFor();
+  assert.equal(await page.locator(".waiting-bolt").count(), 0);
   w.relays["wss://gone.test"] = { events: [zap(21_000)] };
   await page.getByRole("button", { name: "Try again" }).click();
   await page.locator(".dialog-list .card").waitFor();
