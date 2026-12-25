@@ -657,6 +657,10 @@ test("fits small screens, and survives a double click", async () => {
     await page.locator(".send-view .zap-button").click();
     await page.locator(".invoice-view a.zap-button").scrollIntoViewIfNeeded();
     assert.ok(await fits());
+    // Safari on some iPhones takes a basis of 0% for 0px, and cuts the dialog down to its header.
+    // Chromium doesn't, so look at the basis itself.
+    const bases = await page.locator(".view, .view > :not(.footer)").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).flexBasis));
+    assert.deepEqual(bases, Array(6).fill("auto"));
     await shoot(page, `10-${name}-invoice`);
     await page.locator(".close-button").click();
     await page.locator("dialog").waitFor({ state: "detached" });

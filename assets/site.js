@@ -546,9 +546,11 @@ header {
 
 /* Views */
 
+/* The dialog is as high as what it holds. "flex: 1" would start from 0%, which some versions of
+   Safari take for 0 there, and then only the header is left. */
 .view {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   outline: none;
@@ -600,7 +602,7 @@ header {
 /* The list */
 
 .dialog-list {
-  flex: 1;
+  flex: 1 1 auto;
   grid-auto-rows: max-content;
   align-content: start;
   padding: 4px 14px 14px;
@@ -679,7 +681,7 @@ header {
 .send-view,
 .invoice-view {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 14px;
   padding: 4px 18px 18px;
