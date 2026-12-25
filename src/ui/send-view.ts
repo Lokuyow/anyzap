@@ -1,10 +1,13 @@
-import { MAX_COMMENT_LENGTH, PRESET_AMOUNTS } from "../config.ts";
+import { amountClasses, FIRST_AMOUNT, MAX_COMMENT_LENGTH } from "../config.ts";
 import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
 import type { Profile } from "../profiles.ts";
 import type { Doubt } from "../recipient.ts";
 import type { Text } from "../text.ts";
+import { AmountInput } from "./amount-input.ts";
+import { AmountScale } from "./amount-scale.ts";
 import { avatar, setAvatar } from "./avatar.ts";
+import { bolt } from "./icons.ts";
 
 export interface SendRequest {
   msats: number;
@@ -12,36 +15,48 @@ export interface SendRequest {
   anonymous: boolean;
 }
 
-/** The form for a new Zap. */
+export interface SendViewOptions {
+  text: Text;
+  /** Start with "anonymous" ticked. */
+  anonymous: boolean;
+  amountColors: boolean;
+  /** What the form says about its target. */
+  about?: HTMLElement;
+  onSubmit(request: SendRequest): Promise<void>;
+}
+
+/** The form for a new Zap: the card as it will look in the list, and the means to change it. */
 export class SendView {
-  readonly #picture = avatar(56);
+  readonly #options: SendViewOptions;
+  readonly #text: Text;
+  readonly #picture = avatar(40);
   readonly #name = h("a", { class: "recipient-name skeleton", target: "_blank", rel: "noopener noreferrer" }, "...");
   readonly #address = h("div", { class: "recipient-address" });
-  readonly #presets = PRESET_AMOUNTS.map((sats) =>
-    h("button", { type: "button", class: "preset", onclick: () => this.#setAmount(sats) }, formatNumber(sats)),
-  );
-  readonly #amount = h("input", {
-    type: "number",
-    name: "amount",
-    min: "1",
-    step: "1",
-    inputMode: "numeric",
-  });
-  readonly #comment = h("input", { type: "text", name: "comment", autocomplete: "off", maxLength: MAX_COMMENT_LENGTH });
+  /** Who receives the Zap, for the header of the dialog. */
+  readonly recipient: HTMLElement;
+
+  readonly #sender = h("b");
+  readonly #amount: AmountInput;
+  readonly #comment = h("textarea", { class: "comment", name: "comment", rows: 2, maxLength: MAX_COMMENT_LENGTH });
+  readonly #card: HTMLElement;
+  readonly #scale: AmountScale;
   readonly #anonymous = h("input", { type: "checkbox", name: "anonymous" });
-  readonly #anonymousLabel = h("label", { class: "anonymous" }, this.#anonymous);
-  /** Says what everyone will see, before the Zap is sent. */
-  readonly #publicNote = h("p", { role: "status" });
-  readonly #splitNote = h("p", { class: "note", hidden: true });
+  readonly #anonymousLabel = h("label", { class: "check", hidden: true }, this.#anonymous);
   readonly #confirm = h("input", { type: "checkbox", name: "confirm" });
   readonly #consent = h("div", { class: "consent", hidden: true });
-  readonly #doubtNote = h("p", { class: "note", hidden: true });
+  /** Everything that can be changed. */
+  readonly #fields: HTMLElement;
+  readonly #error = h("p", { class: "error", role: "alert" });
+  readonly #action = h("span");
+  readonly #submit = h("button", { type: "submit", class: "zap-button wide", disabled: true }, bolt(), this.#action);
+  readonly #doubtNote = h("p", { hidden: true });
+  readonly #splitNote = h("p", { hidden: true });
+  /** Says what everyone will see, before the Zap is sent. */
+  readonly #publicNote = h("p", { role: "status" });
+
   #doubt: Doubt | undefined;
   /** Whether it is still being checked who the recipient is. */
   #isChecking = false;
-  readonly #error = h("p", { class: "error", role: "alert" });
-  readonly #submit = h("button", { type: "submit", class: "primary-button", disabled: true });
-  readonly #text: Text;
   #provider: ZapProvider | undefined;
   #busy = false;
   #canSign = false;
@@ -50,47 +65,69 @@ export class SendView {
 
   readonly element: HTMLFormElement;
 
-  constructor(text: Text, anonymous: boolean, onSubmit: (request: SendRequest) => Promise<void>) {
-    this.#text = text;
-    for (const [input, label] of [[this.#amount, text.amount], [this.#comment, text.comment]] as const) {
-      input.placeholder = label;
-      input.setAttribute("aria-label", label);
-    }
+  constructor(options: SendViewOptions) {
+    this.#options = options;
+    const text = (this.#text = options.text);
+    this.recipient = h(
+      "div",
+      { class: "recipient" },
+      this.#picture,
+      h("div", {}, h("small", {}, text.sendTo), this.#name, this.#address),
+    );
+    this.#amount = new AmountInput(text.amount, () => this.#update());
+    this.#scale = new AmountScale(text.pickAmount, options.amountColors, (sats) => {
+      this.#touched = true;
+      this.#amount.sats = sats;
+    });
+    this.#comment.placeholder = text.comment;
+    this.#comment.setAttribute("aria-label", text.comment);
+    this.#card = h(
+      "div",
+      { class: "card draft" },
+      h(
+        "div",
+        { class: "card-top" },
+        h("div", { class: "you" }, avatar(36), h("div", {}, this.#sender, h("span", {}, text.preview))),
+        this.#amount.element,
+      ),
+      this.#comment,
+    );
     this.#anonymousLabel.append(text.anonymous);
-    this.#anonymous.checked = anonymous;
-    this.#amount.addEventListener("input", () => this.#update());
+    this.#anonymous.checked = options.anonymous;
     this.#anonymous.addEventListener("change", () => this.#update());
     this.#confirm.addEventListener("change", () => this.#update());
+    this.#comment.addEventListener("input", () => this.#fitComment());
+    this.#fields = h("div", { class: "fields" }, this.#card, this.#scale.element, this.#anonymousLabel, this.#consent);
     this.element = h(
       "form",
       { class: "send-view", noValidate: true },
-      h("div", { class: "recipient" }, this.#picture, h("div", {}, this.#name, this.#address)),
-      this.#consent,
-      this.#doubtNote,
-      h("div", { class: "presets" }, ...this.#presets),
-      this.#amount,
-      this.#comment,
-      h("div", { class: "public" }, this.#publicNote, this.#anonymousLabel),
-      this.#splitNote,
+      options.about,
+      this.#fields,
       this.#error,
       this.#submit,
+      h("div", { class: "fine" }, this.#splitNote, this.#doubtNote, this.#publicNote),
     );
     this.element.addEventListener("input", () => (this.#touched = true));
     this.element.addEventListener("submit", (event) => {
       event.preventDefault();
-      const request = this.#read();
-      if (!request || this.#busy) return;
-      this.#busy = true;
-      this.#error.textContent = "";
-      this.#update();
-      void onSubmit(request).finally(() => {
-        this.#busy = false;
-        this.#update();
-      });
+      void this.#send();
     });
-    this.#anonymousLabel.hidden = true;
-    this.#update();
+    this.#amount.sats = FIRST_AMOUNT;
     this.refresh();
+  }
+
+  async #send(): Promise<void> {
+    if (this.#submit.disabled) return;
+    const request = this.#read();
+    if (!request) return;
+    this.#busy = true;
+    this.#error.textContent = "";
+    this.#update();
+    await this.#options.onSubmit(request);
+    this.#busy = false;
+    this.#update();
+    // The button lost the focus when it was switched off.
+    if (this.#error.textContent) this.#submit.focus();
   }
 
   /**
@@ -106,12 +143,12 @@ export class SendView {
     this.#update();
   }
 
-  /** Empties the form after a payment, so that the same Zap isn't sent twice by accident. */
+  /** Starts over after a payment, so that the same Zap isn't sent twice by accident. */
   reset(): void {
-    this.#amount.value = "";
+    this.#amount.sats = FIRST_AMOUNT;
     this.#comment.value = "";
+    this.#comment.style.height = "";
     this.#touched = false;
-    this.#update();
   }
 
   setProfile(profile: Profile, npub: string): void {
@@ -155,7 +192,7 @@ export class SendView {
     this.#doubtNote.textContent = isNote ? doubts.chosen : "";
     this.#consent.hidden = !doubt || isNote;
     if (doubt && !isNote) {
-      const label = h("label", { class: "anonymous" }, this.#confirm, confirmContact);
+      const label = h("label", { class: "check" }, this.#confirm, confirmContact);
       this.#consent.replaceChildren(h("p", {}, doubts[doubt]), label);
     }
     this.#update();
@@ -164,7 +201,8 @@ export class SendView {
   /** Puts the cursor in the amount, except where that would open an on-screen keyboard. */
   focus(): boolean {
     if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return false;
-    this.#amount.focus();
+    this.#amount.input.select();
+    this.#amount.input.focus();
     return true;
   }
 
@@ -179,14 +217,8 @@ export class SendView {
     this.#error.textContent = "";
   }
 
-  #setAmount(sats: number): void {
-    this.#touched = true;
-    this.#amount.value = String(sats);
-    this.#update();
-  }
-
   #read(): SendRequest | undefined {
-    const sats = this.#amount.valueAsNumber;
+    const { sats } = this.#amount;
     const { minMsats, maxMsats } = this.#provider ?? { minMsats: 1000, maxMsats: Infinity };
     if (!Number.isInteger(sats) || !Number.isSafeInteger(sats * 1000) || sats < 1) {
       this.showError(this.#text.wholeSats);
@@ -209,19 +241,32 @@ export class SendView {
     return !this.#canSign || this.#anonymous.checked;
   }
 
+  /** Makes the card as high as the comment, whose size goes by the amount. */
+  #fitComment(): void {
+    // Nothing can be measured while another view is shown.
+    if (this.#comment.clientWidth === 0) return;
+    this.#comment.style.height = "auto";
+    this.#comment.style.height = `${this.#comment.scrollHeight}px`;
+  }
+
   #update(): void {
-    const sats = this.#amount.valueAsNumber;
-    this.#presets.forEach((button, index) => {
-      button.setAttribute("aria-pressed", String(PRESET_AMOUNTS[index] === sats));
-    });
+    const { sats } = this.#amount;
+    this.#scale.show(sats);
+    this.#card.className = ["card draft", ...amountClasses(sats, this.#options.amountColors)].join(" ");
+    this.#fitComment();
     const isUnconfirmed = !this.#consent.hidden && !this.#confirm.checked;
     this.#submit.disabled = this.#busy || !this.#provider || this.#isChecking || isUnconfirmed;
     this.#submit.classList.toggle("busy", this.#busy);
+    // What is on its way can't change any more.
+    this.#fields.inert = this.#busy;
     const { gettingInvoice, checkingRecipient, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
+    this.#sender.textContent = this.#isAnonymous ? this.#text.anonymousSender : this.#text.you;
     const note = this.#isAnonymous ? publicAnonymous : publicNamed;
-    this.#publicNote.textContent = this.#canSign ? note : `${noExtension} ${note}`;
+    const publicNote = this.#canSign ? note : `${noExtension} ${note}`;
+    // Screen readers say it again whenever it is set, so leave it alone while the amount is typed.
+    if (this.#publicNote.textContent !== publicNote) this.#publicNote.textContent = publicNote;
     const action = sats > 0 ? zapAmount(formatNumber(sats)) : zap;
     const isWaiting = this.#isChecking && this.#provider !== undefined;
-    this.#submit.textContent = this.#busy ? gettingInvoice : isWaiting ? checkingRecipient : action;
+    this.#action.textContent = this.#busy ? gettingInvoice : isWaiting ? checkingRecipient : action;
   }
 }

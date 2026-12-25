@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { neventEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
-import { launch, World } from "./harness.ts";
+import { assertNothingCutOff, launch, World } from "./harness.ts";
 
 const DAMUS = "wss://relay.damus.io";
 const INBOX = "wss://inbox.test";
@@ -60,6 +60,15 @@ test("makes code, a preview and a link from an account alone", async () => {
   // Both questions are there before anything is entered.
   assert.ok(await target(page).isVisible());
   assert.ok(await recipient(page).isVisible());
+  // Until then, made-up Zaps show what it will look like, and say that they are made up.
+  await page.locator(".sample .card").nth(2).waitFor();
+  await page.getByText("見本です。").waitFor();
+  await page.getByLabel("1行に並べる").check();
+  await page.locator(".sample .chip").nth(2).waitFor();
+  await page.getByLabel("縦の一覧").check();
+  await page.locator(".sample .look.dark").waitFor();
+  await page.getByLabel("明るいページ").check();
+  await page.locator(".sample .look.light").waitFor();
   await shoot(page, "20-setup-start");
   await target(page).fill(npub);
   await page.getByText("Nostrのアカウントです。").waitFor();
@@ -70,26 +79,31 @@ test("makes code, a preview and a link from an account alone", async () => {
   assert.doesNotMatch(await link(page), /relays|wss:/);
   // Supporters load when they come into view. One is only on the relay that the account reads from.
   await page.locator(".stage").scrollIntoViewIfNeeded();
-  await page.locator(".stage .chip").nth(2).waitFor();
+  await page.locator(".stage .card").nth(2).waitFor();
 
   await page.getByLabel("ボタンの文字").fill("応援する <3");
-  await page.getByLabel("色", { exact: true }).fill("#0a6b2d");
+  await page.getByLabel("ボタンの色").fill("#0a6b2d");
   assert.match(await code(page), /color="#0a6b2d">応援する &lt;3<\/any-zap>/);
   await page.locator(".stage any-zap[color]").getByText("応援する <3").waitFor();
-  await page.locator(".stage .chip").nth(2).waitFor();
+  await page.locator(".stage any-zap .look.light").waitFor();
+  assert.equal(await page.locator(".sample").count(), 0);
+  await page.locator(".stage .card").nth(2).waitFor();
   await shoot(page, "21-setup-done");
   await page.getByRole("button", { name: "コピー" }).first().click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await code(page));
 
   // The code does what the preview shows, on a page of its own.
   const site = await w.page(browser, (await code(page)).replace(/<script.*/, ""));
-  await site.locator(".chip").nth(2).waitFor();
+  await site.locator(".card").nth(2).waitFor();
   assert.ok(await site.getByText("応援する <3").isVisible());
 
+  await page.getByLabel("1行に並べる").check();
+  await page.locator(".stage .chip").nth(2).waitFor();
+  assert.match(await code(page), /show="row"/);
   await page.getByLabel("ボタンだけ").check();
   await page.locator(".stage .chip").first().waitFor({ state: "detached" });
   assert.match(await code(page), /show="button"/);
-  await page.getByRole("button", { name: "元に戻す" }).click();
+  await page.getByRole("button", { name: "標準に戻す" }).click();
   assert.doesNotMatch(await code(page), /color=/);
   await page.getByLabel("コードを貼ったそれぞれのページ").check();
 
@@ -102,6 +116,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   // The other language keeps what was chosen.
   assert.match(await code(page), /target="page"/);
   assert.match(await code(page), /show="button"[^]*応援する/);
+  assert.ok(await page.getByLabel("Light page").isChecked());
 });
 
 test("asks who receives the Zaps of a web page, and covers every article with one piece of code", async () => {
@@ -237,7 +252,7 @@ test("takes the account from the extension, on a phone", async () => {
   await page.getByRole("button", { name: "拡張機能から自分の公開鍵を入れる" }).first().click();
   await page.getByText("Zapを受け取れます。").waitFor();
   await page.locator(".stage").scrollIntoViewIfNeeded();
-  await page.locator(".stage .chip").nth(2).waitFor();
+  await page.locator(".stage .card").nth(2).waitFor();
   await shoot(page, "23-setup-phone");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
@@ -267,11 +282,14 @@ for (const [kind, name] of [["unbroken", "寿".repeat(3000)], ["spaced", "Very l
     await shoot(page, `26-long-name-${kind}`);
 
     await page.locator(".stage").scrollIntoViewIfNeeded();
-    await page.locator(".stage .supporters").click();
-    await page.locator(".zap-details").getByText(name.slice(0, 20)).waitFor();
-    assert.ok((await height(".sender-name")) < 30);
-    assert.ok((await height(".zap-details")) <= 340);
-    await page.locator(".footer .primary-button").click();
+    await page.locator(".stage .comment").getByText(name.slice(0, 20)).waitFor();
+    assert.ok((await height(".stage .sender-name")) < 30);
+    assert.ok((await height(".stage .comment")) <= 340);
+    await page.locator(".stage any-zap").evaluate((node) => (node as any).open("list"));
+    await page.locator(".dialog-list .comment").getByText(name.slice(0, 20)).waitFor();
+    assert.ok((await height(".dialog-list .sender-name")) < 30);
+    assert.ok((await height(".dialog-list .comment")) <= 340);
+    await page.locator(".footer .zap-button").click();
     await page.locator("dialog").getByText("@good.wallet.test").waitFor();
     assert.ok((await height(".recipient-name")) < 60);
     assert.ok((await height(".recipient")) < 160);
@@ -289,13 +307,15 @@ test("a shared link opens the form, names the real recipient, and shows the Zap 
 
   const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale: "ja-JP", mobile: true });
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "21 satsをZap" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "21 satsを送る" }).click();
+  await assertNothingCutOff(page);
   await page.locator(".invoice-view").waitFor();
   w.payLastOrder(DAMUS);
   await page.getByText("Zapが届きました").waitFor();
   await page.keyboard.press("Escape");
-  assert.deepEqual(await page.locator(".share .chip").allInnerTexts(), ["21 sats"]);
+  assert.deepEqual(await page.locator(".share .amount .number").allInnerTexts(), ["21"]);
+  await assertNothingCutOff(page);
   await page.getByText("Good morning, this is the post").first().waitFor();
   await page.locator(".share .person-name").getByText("Alice").waitFor();
   assert.equal(await page.getByText("リンクを作った人が決めています").count(), 0);
@@ -314,7 +334,7 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   assert.equal(await page.getByText("Red Cross").count(), 0);
   await page.locator(".zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
-  await page.locator("dialog").getByRole("button", { name: "Zap", exact: true }).and(page.locator(":enabled")).waitFor();
+  await page.locator("dialog").getByRole("button", { name: "100 satsを送る" }).and(page.locator(":enabled")).waitFor();
   assert.equal(await page.getByText("ボタンを置いた人が決めています").count(), 0);
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -338,11 +358,11 @@ test("a shared link says when a relay names another administrator, and nothing w
   await other.locator(".zap-button").click();
   await other.locator("dialog").getByText("alice@good.wallet.test").waitFor();
   await other.locator("dialog").getByLabel("このアカウントに送る").waitFor();
-  assert.ok(await other.locator(".send-view .primary-button").isDisabled());
+  assert.ok(await other.locator(".send-view .zap-button").isDisabled());
 
   const own = await open("wss://own.test");
   await own.locator(".zap-button").click();
-  await own.locator(".send-view .primary-button:enabled").waitFor();
+  await own.locator(".send-view .zap-button:enabled").waitFor();
   assert.equal(await own.locator(".share > .note").isVisible(), false);
   assert.equal(await own.getByRole("checkbox").count(), 0);
 });
@@ -355,5 +375,5 @@ test("a shared link can't claim to be the author of a post that isn't found", as
   const page = await w.page(browser, "", { path: `anyzap/zap/#target=${target}&relays=wss://empty.test`, locale: "ja-JP" });
   await page.locator("dialog .error").getByText("Zapする投稿がリレーに見つかりませんでした").waitFor();
   assert.equal(await page.getByText("carol@good.wallet.test").count(), 0);
-  assert.ok(await page.locator(".send-view .primary-button").isDisabled());
+  assert.ok(await page.locator(".send-view .zap-button").isDisabled());
 });

@@ -1,0 +1,389 @@
+/*
+ * For the widget in the page and for the dialog: the cards of the Zaps, their colors, and the
+ * main button.
+ *
+ * Sizes are in px, because rem would follow the page that the widget is in, and many pages change
+ * what a rem is.
+ */
+
+.look {
+  --button: #0f0f0f;
+  --on-button: #fff;
+  --bolt: #ffca28;
+  /* Behind a Zap without a color. Works on light and on dark. */
+  --plain: rgb(128 132 140 / 0.16);
+  --plain-line: rgb(128 132 140 / 0.55);
+  --caution: #8a4b00;
+
+  &.dark {
+    --button: #fff;
+    --on-button: #0f0f0f;
+    --bolt: #c98500;
+    --caution: #ffb95e;
+  }
+}
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+}
+
+/* Said by screen readers, and shown to nobody else. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The main button */
+
+.zap-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 16px 8px 13px;
+  border-radius: 6px;
+  background: var(--button);
+  color: var(--on-button);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+
+  & .bolt {
+    color: var(--bolt);
+  }
+
+  &:hover {
+    opacity: 0.85;
+  }
+
+  &:focus-visible {
+    outline-color: var(--button);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &.busy {
+    cursor: progress;
+  }
+}
+
+/* A list of Zaps */
+
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--body, var(--plain));
+  color: var(--on-body, inherit);
+  font-size: 15px;
+  line-height: 1.55;
+
+  &.is-unverified {
+    outline: 1px dashed var(--plain-line);
+    outline-offset: -1px;
+  }
+}
+
+.card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 11px;
+  min-height: 52px;
+  padding: 7px 14px 7px 11px;
+  background: var(--top, transparent);
+  color: var(--on-top, inherit);
+
+  & > a:first-child {
+    display: block;
+    border-radius: 50%;
+  }
+}
+
+.avatar {
+  display: block;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fff;
+  object-fit: cover;
+}
+
+.sender {
+  flex: 1 1 90px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.sender-name {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:is(a):hover {
+    text-decoration: underline;
+  }
+
+  &.skeleton {
+    width: 110px;
+  }
+}
+
+.sender-details {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+
+  & > :not(.unverified) {
+    opacity: 0.9;
+  }
+}
+
+time,
+.unverified {
+  flex-shrink: 0;
+}
+
+.sender-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.unverified {
+  color: var(--caution);
+  font-weight: 700;
+  cursor: help;
+}
+
+.amount {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+
+  & small {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+}
+
+.comment {
+  /* Holds the longest comment that this form takes. Longer ones from elsewhere scroll. */
+  max-height: 340px;
+  padding: 8px 14px 10px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+
+.reference {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover span {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* The largest Zaps take more room. */
+
+.card.big {
+  & .avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  & .amount {
+    font-size: 29px;
+
+    & small {
+      font-size: 13px;
+    }
+  }
+
+  & .comment {
+    padding: 11px 16px 14px;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+}
+
+/* The smallest, and those that nobody vouches for, take less. */
+
+.card:not([class*="zap-amount-"], .big) {
+  & .card-top {
+    padding-bottom: 5px;
+  }
+
+  & .avatar {
+    width: 32px;
+    height: 32px;
+    margin: 0 2px;
+  }
+
+  & .amount {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  & .comment {
+    padding: 0 14px 10px 58px;
+    font-weight: 400;
+  }
+}
+
+/*
+ * The colors by amount. These are those of nostr-zap-view and must stay as they are. If something
+ * is hard to read on one of them, change the text and not the color.
+ */
+
+.zap-amount-100 {
+  --top: #1565c0;
+  --body: #1e88e5;
+  --on-top: #fff;
+  --on-body: #000;
+}
+
+.zap-amount-200 {
+  --top: #00b8d4;
+  --body: #00e5ff;
+  --on-top: #000;
+  --on-body: #000;
+}
+
+.zap-amount-500 {
+  --top: #00bfa5;
+  --body: #1de9b6;
+  --on-top: #000;
+  --on-body: #000;
+}
+
+.zap-amount-1k {
+  --top: #ffb300;
+  --body: #ffca28;
+  --on-top: #000;
+  --on-body: #000;
+}
+
+.zap-amount-2k {
+  --top: #e65100;
+  --body: #f57c00;
+  --on-top: #000;
+  --on-body: #000;
+}
+
+.zap-amount-5k {
+  --top: #c2185b;
+  --body: #e91e63;
+  --on-top: #fff;
+  --on-body: #fff;
+}
+
+.zap-amount-10k {
+  --top: #d00000;
+  --body: #e62117;
+  --on-top: #fff;
+  --on-body: #fff;
+}
+
+.skeleton {
+  border-radius: 3px;
+  background: var(--plain-line);
+  color: transparent !important;
+  animation: skeleton 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes skeleton {
+  to {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}

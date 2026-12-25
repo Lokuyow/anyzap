@@ -7,10 +7,12 @@ import { qrCode } from "../ui/qr.ts";
 import { IdField } from "./field.ts";
 import { PersonCard } from "./person.ts";
 import type { Reading } from "./recognize.ts";
-import { toAttributes, toCode, toLink, type EmbedSettings } from "./settings.ts";
+import { pictureOf, sample } from "./sample.ts";
+import { toAttributes, toCode, toLink, type EmbedSettings, type Show } from "./settings.ts";
 import { siteText, type SiteText } from "./text.ts";
 
-const STANDARD_COLOR = "#7f00ff";
+const STANDARD_COLOR = "#0f0f0f";
+const SHOWS: Show[] = ["list", "row", "button"];
 const PREVIEW_DELAY_MS = 300;
 const COPIED_MS = 2000;
 const QR_PIXELS = 1024;
@@ -28,12 +30,16 @@ export class SetupPage {
   readonly #contact = h("div", { class: "note", hidden: true });
   readonly #whoHint = h("p", { class: "hint" });
   readonly #color = h("input", { type: "color", value: STANDARD_COLOR });
-  readonly #label = h("input", { type: "text", placeholder: "⚡ Zap", maxLength: 60 });
+  readonly #resetColor = h("button", { type: "button", class: "link-button", hidden: true });
+  readonly #labelHint = h("span", { class: "hint" });
+  readonly #label = h("input", { type: "text", maxLength: 60 });
 
   readonly #waiting: HTMLElement;
   readonly #result: HTMLElement;
   readonly #language: Language;
+  /** Stands for the page that the widget goes into, so that both looks can be seen. */
   readonly #stage = h("div", { class: "stage" });
+  readonly #place = h("div", {});
   readonly #previewHint: HTMLElement;
   readonly #scopeNote: HTMLElement;
   readonly #code = h("code");
@@ -50,7 +56,7 @@ export class SetupPage {
   /** The relay didn't say who runs it. */
   #nobody = false;
   #perPage = false;
-  #supporters = true;
+  #show: Show = "list";
   /** Undefined for the widget's own color, which can then change with the widget. */
   #chosenColor: string | undefined;
   /** What was checked last, so that a new color doesn't start the check again. */
@@ -90,7 +96,7 @@ export class SetupPage {
 
     this.#scopeNote = h("p", { class: "hint", hidden: true }, text.previewScope);
     this.#previewHint = h("p", { class: "hint" });
-    this.#waiting = h("p", { class: "hint" }, text.resultWaiting);
+    this.#waiting = h("p", { class: "hint waiting" }, text.resultWaiting);
     this.#result = this.#createResult();
     this.element = h(
       "div",
@@ -98,19 +104,12 @@ export class SetupPage {
       h(
         "div",
         { class: "steps" },
-        h("section", {}, h("h2", {}, text.what), h("p", { class: "hint" }, text.whatHint), this.#targetField.element, this.#scope),
-        h(
-          "section",
-          {},
-          h("h2", {}, text.who),
-          this.#whoHint,
-          this.#recipientField.element,
-          this.#person.element,
-          this.#contact,
-        ),
+        step("1", text.what, h("p", { class: "hint" }, text.whatHint), this.#targetField.element, this.#scope),
+        step("2", text.who, this.#whoHint, this.#recipientField.element, this.#person.element, this.#contact),
         this.#createLook(),
       ),
-      h("div", { class: "results" }, this.#waiting, this.#result),
+      this.#createStage(),
+      h("div", { class: "results" }, h("h2", { class: "said" }, text.use), this.#waiting, this.#result),
     );
     this.#update();
   }
@@ -122,7 +121,7 @@ export class SetupPage {
     this.#chosenColor = previous.#chosenColor;
     this.#targetField.set(previous.#targetField.value);
     this.#recipientField.set(previous.#recipientField.value);
-    for (const name of ["kind", "scope"]) {
+    for (const name of ["kind", "scope", "page"]) {
       const radios = (page: SetupPage) => [...page.element.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)];
       const same = radios(this)[radios(previous).findIndex(({ checked }) => checked)];
       if (!same) continue;
@@ -134,11 +133,12 @@ export class SetupPage {
   }
 
   #createLook(): HTMLElement {
-    const { look, withSupporters, buttonOnly, label, color, standard, preview } = this.#text;
-    const kinds = choices("kind", [[withSupporters, true], [buttonOnly, false]], true, (value) => {
-      this.#supporters = value;
+    const { look, shows, label, color, colorHint, standard } = this.#text;
+    const kinds = choices("kind", SHOWS.map((show) => [shows[show], show] as const), "list", (show) => {
+      this.#show = show;
       this.#update();
     });
+    kinds.forEach((kind, index) => kind.append(pictureOf(SHOWS[index]!)));
     this.#label.addEventListener("input", () => this.#update());
     this.#color.addEventListener("input", () => {
       this.#chosenColor = this.#color.value;
@@ -149,23 +149,47 @@ export class SetupPage {
       this.#chosenColor = undefined;
       this.#update();
     };
-    return h(
-      "section",
-      {},
-      h("h2", {}, look),
-      ...kinds,
-      h("label", { class: "row" }, h("span", {}, label), this.#label),
+    this.#resetColor.textContent = standard;
+    this.#resetColor.addEventListener("click", () => {
+      this.#color.focus();
+      reset();
+    });
+    return step(
+      "3",
+      look,
+      h("fieldset", { class: "kinds" }, h("legend", { class: "said" }, look), ...kinds),
+      h("label", { class: "field" }, h("span", { class: "field-label" }, label), this.#label, this.#labelHint),
       h(
         "div",
-        { class: "row" },
-        h("label", {}, h("span", {}, color), this.#color),
-        h("button", { type: "button", class: "link-button", onclick: reset }, standard),
+        { class: "field" },
+        h("label", {}, h("span", { class: "field-label" }, color), this.#color),
+        this.#resetColor,
+        h("p", { class: "hint" }, colorHint),
       ),
-      h("h3", {}, preview),
-      this.#stage,
-      this.#previewHint,
-      this.#scopeNote,
     );
+  }
+
+  #createStage(): HTMLElement {
+    const { preview, lightPage, darkPage } = this.#text;
+    const pages = choices("page", [[lightPage, false], [darkPage, true]], true, (isDark) => {
+      this.#stage.classList.toggle("is-light", !isDark);
+    });
+    this.#stage.append(
+      h(
+        "div",
+        { class: "stage-inside" },
+        h(
+          "div",
+          { class: "stage-head" },
+          h("h2", {}, preview),
+          h("fieldset", { class: "pages" }, h("legend", { class: "said" }, preview), ...pages),
+        ),
+        this.#place,
+        this.#previewHint,
+        this.#scopeNote,
+      ),
+    );
+    return this.#stage;
   }
 
   #createResult(): HTMLElement {
@@ -178,7 +202,7 @@ export class SetupPage {
       h(
         "section",
         {},
-        h("h2", {}, text.code),
+        h("h3", {}, text.code),
         h("p", { class: "hint" }, text.codeHint),
         h("pre", { tabIndex: 0 }, this.#code),
         this.#copyButton("main-button", () => this.#code.textContent ?? ""),
@@ -186,7 +210,7 @@ export class SetupPage {
       h(
         "section",
         {},
-        h("h2", {}, text.link),
+        h("h3", {}, text.link),
         h("p", { class: "hint" }, text.linkHint),
         h("div", { class: "field-row" }, this.#link, this.#openLink),
         this.#copyButton("main-button", () => this.#link.value),
@@ -250,7 +274,7 @@ export class SetupPage {
       relays: [],
       color: this.#chosenColor,
       perPage: this.#perPage,
-      supporters: this.#supporters,
+      show: this.#show,
       label: this.#label.value.trim(),
     };
   }
@@ -260,15 +284,18 @@ export class SetupPage {
     this.#whoHint.textContent = this.#explainRecipient();
     this.#check();
 
+    const { zap, zapShort } = textFor(this.#language);
+    this.#labelHint.textContent = this.#text.labelHint(this.#show === "row" ? zapShort : zap);
+    this.#resetColor.hidden = this.#chosenColor === undefined;
+
     const settings = this.#settings;
     this.#waiting.hidden = settings !== undefined;
     this.#result.hidden = settings === undefined;
     clearTimeout(this.#previewTimer);
-    this.#stage.hidden = settings === undefined;
-    this.#previewHint.textContent = settings ? this.#text.previewHint : this.#text.previewWaiting;
+    this.#previewHint.textContent = settings ? this.#text.previewHint : this.#text.sample;
     if (!settings) {
       this.#scopeNote.hidden = true;
-      this.#stage.replaceChildren();
+      this.#place.replaceChildren(sample(this.#show, this.#language, this.#label.value.trim(), this.#chosenColor));
       return;
     }
     this.#scopeNote.hidden = !settings.perPage;
@@ -305,7 +332,7 @@ export class SetupPage {
   }
 
   #showPreview(settings: EmbedSettings): void {
-    const widget = this.#stage.querySelector(TAG) ?? document.createElement(TAG);
+    const widget = this.#place.querySelector(TAG) ?? document.createElement(TAG);
     const attributes: Record<string, string> = {
       ...toAttributes({ ...this.#linkSettings(settings), perPage: false }),
       lang: this.#language,
@@ -315,7 +342,7 @@ export class SetupPage {
       if (widget.getAttribute(name) !== value) widget.setAttribute(name, value);
     }
     if (widget.textContent !== settings.label) widget.textContent = settings.label;
-    if (!widget.isConnected) this.#stage.append(widget);
+    if (!widget.isConnected) this.#place.replaceChildren(widget);
   }
 
   /** Looks up who receives the Zaps, if that has changed. */
@@ -378,6 +405,10 @@ export class SetupPage {
   }
 }
 
+function step(number: string, title: string, ...content: HTMLElement[]): HTMLElement {
+  return h("section", {}, h("h2", {}, h("span", { class: "number" }, number), title), ...content);
+}
+
 /** Radio buttons, one for each value. */
 function choices<T>(
   name: string,
@@ -388,6 +419,6 @@ function choices<T>(
   return options.map(([label, value]) => {
     const input = h("input", { type: "radio", name, checked: value === chosen });
     input.addEventListener("change", () => onChoose(value));
-    return h("label", { class: "choice" }, input, label);
+    return h("label", { class: "choice" }, input, h("span", {}, label));
   });
 }

@@ -90,6 +90,19 @@ export class ReferenceLoader {
   }
 }
 
+/** A page for what was zapped, before it has been found. Undefined if the receipt names nothing valid. */
+export function referenceUrl(key: string): string | undefined {
+  const [kind, pubkey, ...identifier] = key.split(":");
+  try {
+    const code = pubkey
+      ? naddrEncode({ kind: Number(kind), pubkey, identifier: identifier.join(":") })
+      : neventEncode({ id: key });
+    return `https://njump.me/${code}`;
+  } catch {
+    return undefined;
+  }
+}
+
 function toReference(event: NostrEvent): Reference {
   const { id, kind, pubkey } = event;
   const d = tagValue(event, "d");

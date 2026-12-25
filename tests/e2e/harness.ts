@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { matchFilter, type Filter } from "nostr-tools/filter";
 import { chromium, type Browser, type Page, type WebSocketRoute } from "playwright";
@@ -12,6 +13,33 @@ export const launch = (): Promise<Browser> =>
     executablePath: process.env.CHROMIUM_PATH,
     args: process.env.CHROMIUM_PATH ? ["--no-sandbox"] : [],
   });
+
+/**
+ * Nothing may start above the box that scrolls or cuts it off, because nobody can scroll up to it.
+ * Looks at the page and into the widget and the dialog.
+ */
+export async function assertNothingCutOff(page: Page): Promise<void> {
+  const cut = await page.evaluate(() => {
+    const found: string[] = [];
+    const look = (root: Document | ShadowRoot) => {
+      for (const element of root.querySelectorAll<HTMLElement>("*")) {
+        if (element.shadowRoot) look(element.shadowRoot);
+        const box = element.getBoundingClientRect();
+        // The box of an inline element is higher than its line, and that is no loss.
+        if (box.height === 0 || getComputedStyle(element).display === "inline" || element.closest(".said")) continue;
+        for (let outer = element.parentElement; outer; outer = outer.parentElement) {
+          if (getComputedStyle(outer).overflowY === "visible") continue;
+          const hidden = outer.getBoundingClientRect().top + outer.clientTop - (box.top + outer.scrollTop);
+          if (hidden > 0.5) found.push(`${element.tagName}.${element.className} by ${hidden}px in ${outer.tagName}.${outer.className}`);
+          break;
+        }
+      }
+    };
+    look(document);
+    return found;
+  });
+  assert.deepEqual(cut, []);
+}
 
 export interface TestRelay {
   events: NostrEvent[];

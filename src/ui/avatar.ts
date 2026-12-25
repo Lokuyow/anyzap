@@ -1,10 +1,10 @@
-import defaultIcon from "../assets/nostr-icon.svg";
+import defaultPicture from "../assets/person.svg";
 import { h, httpUrl } from "../dom.ts";
 
 export function avatar(size: number): HTMLImageElement {
   const image = h("img", {
     class: "avatar",
-    src: defaultIcon,
+    src: defaultPicture,
     alt: "",
     width: size,
     height: size,
@@ -12,11 +12,11 @@ export function avatar(size: number): HTMLImageElement {
     referrerPolicy: "no-referrer",
   });
   image.addEventListener("error", () => {
-    if (image.src !== defaultIcon) image.src = defaultIcon;
+    if (image.src !== defaultPicture) image.src = defaultPicture;
   });
   return image;
 }
 
 export function setAvatar(image: HTMLImageElement, picture: string | undefined): void {
-  image.src = httpUrl(picture) ?? defaultIcon;
+  image.src = httpUrl(picture) ?? defaultPicture;
 }

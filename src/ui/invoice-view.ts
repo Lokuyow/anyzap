@@ -1,5 +1,5 @@
-import { DEFAULT_WALLET, WALLETS } from "../config.ts";
-import { formatSats, h } from "../dom.ts";
+import { amountClasses, DEFAULT_WALLET, WALLETS } from "../config.ts";
+import { formatNumber, h } from "../dom.ts";
 import type { Text } from "../text.ts";
 import { qrCode } from "./qr.ts";
 
@@ -14,8 +14,9 @@ export interface Invoice {
 
 /** Shows an invoice to pay with any wallet. */
 export class InvoiceView {
-  readonly #amount = h("div", { class: "invoice-amount" });
-  readonly #payee = h("div", { class: "recipient-address" });
+  readonly #amount = h("span", { class: "number" });
+  readonly #payee = h("div", { class: "payee" });
+  readonly #due = h("div", {}, this.#payee, h("div", { class: "amount" }, this.#amount, h("small", {}, " sats")));
   readonly #qr = h("div", { class: "qr", onclick: () => this.#copy() });
   readonly #copyButton = h("button", { type: "button", class: "secondary-button", onclick: () => this.#copy() });
   readonly #browserWallet = h("button", {
@@ -24,28 +25,28 @@ export class InvoiceView {
     onclick: () => this.#payInBrowser(),
   });
   readonly #wallet = h("select", { name: "wallet" });
-  readonly #open = h("a", { class: "primary-button" });
-  readonly #status = h("p", { class: "note", role: "status" });
+  readonly #open = h("a", { class: "zap-button" });
+  readonly #status = h("p", { class: "status", role: "status" });
   readonly #text: Text;
+  readonly #amountColors: boolean;
   readonly #onPaid: () => void;
   #invoice: Invoice | undefined;
 
   readonly element = h(
     "div",
     { class: "invoice-view" },
-    this.#amount,
-    this.#payee,
+    this.#due,
     this.#qr,
     this.#status,
+    h("div", { class: "pay-row" }, this.#wallet, this.#open),
     this.#copyButton,
     this.#browserWallet,
-    this.#wallet,
-    this.#open,
   );
 
   /** `onPaid` is called when the browser wallet says that the payment went through. */
-  constructor(text: Text, onPaid: () => void) {
+  constructor(text: Text, amountColors: boolean, onPaid: () => void) {
     this.#text = text;
+    this.#amountColors = amountColors;
     this.#onPaid = onPaid;
     // A click on the code copies too, but the button below it is what keyboards and screen readers use.
     this.#qr.setAttribute("aria-hidden", "true");
@@ -63,7 +64,9 @@ export class InvoiceView {
 
   show(invoice: Invoice): void {
     this.#invoice = invoice;
-    this.#amount.textContent = `${formatSats(invoice.msats)} sats`;
+    const sats = invoice.msats / 1000;
+    this.#amount.textContent = formatNumber(sats);
+    this.#due.className = ["card due", ...amountClasses(sats, this.#amountColors)].join(" ");
     this.#payee.textContent = this.#text.payTo(invoice.payee);
     this.#qr.replaceChildren(qrCode(`lightning:${invoice.bolt11}`.toUpperCase()));
     this.#copyButton.textContent = this.#text.copy;

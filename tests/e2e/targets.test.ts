@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { naddrEncode, neventEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
-import { launch, World } from "./harness.ts";
+import { assertNothingCutOff, launch, World } from "./harness.ts";
 
 const ONE = "wss://one.test";
 const alice = person();
@@ -44,15 +44,18 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png`, animations: "disabled" });
 }
 
-const chips = (page: Page) => page.locator("any-zap .chip").allInnerTexts();
+/** The amounts in the page. */
+const shown = (page: Page) => page.locator("any-zap .amount .number").allInnerTexts();
 const targetTags = (w: World) =>
   w.orders.map(({ request }) => request.tags.filter(([name]) => ["p", "e", "a", "k"].includes(name!)));
 
 async function pay21(page: Page) {
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.locator(".send-view .primary-button").click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await assertNothingCutOff(page);
+  await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
+  await assertNothingCutOff(page);
 }
 
 test("one template covers every article, whatever the address bar holds", async () => {
@@ -67,13 +70,13 @@ test("one template covers every article, whatever the address bar holds", async 
   };
   for (const [path, head] of Object.entries(heads)) {
     const page = await w.page(browser, template, { path, head });
-    await page.locator(".chip").first().waitFor();
-    assert.deepEqual(await chips(page), ["50 sats"], path);
+    await page.locator("any-zap .card").first().waitFor();
+    assert.deepEqual(await shown(page), ["50"], path);
     await page.context().close();
   }
 });
 
-test("shows supporters on the page, and a new one as soon as the Zap arrives", async () => {
+test("shows Zaps on the page, and a new one as soon as the Zap arrives", async () => {
   const w = world([
     zap(21_000, ARTICLE, { created_at: now() - 100 }),
     zap(10_000_000, ARTICLE, { sender: carol, created_at: now() - 50 }),
@@ -81,13 +84,14 @@ test("shows supporters on the page, and a new one as soon as the Zap arrives", a
     zap(9_000_000_000, ARTICLE, { wallet: person() }),
   ]);
   const page = await w.page(browser, `<h1>My article</h1>${element(`target="page" to="${npub}"`)}`, { path: "article" });
-  await page.locator(".chip").nth(1).waitFor();
-  assert.deepEqual(await chips(page), ["10,000 sats", "21 sats"]);
-  await page.locator('.chip[title="Bob"]').waitFor();
+  await page.locator("any-zap .card").nth(1).waitFor();
+  assert.deepEqual(await shown(page), ["10,000", "21"]);
+  await page.locator("any-zap").getByText("Bob").waitFor();
   await shoot(page, "11-supporters");
 
-  await page.locator(".supporters").click();
-  await page.locator(".zap-list-item").nth(2).waitFor();
+  // The dialog has the one that can't be verified too.
+  await page.locator("any-zap").getByRole("button", { name: "See the unverified Zaps" }).click();
+  await page.locator(".dialog-list .card").nth(2).waitFor();
   await page.locator(".unverified:visible").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -98,7 +102,7 @@ test("shows supporters on the page, and a new one as soon as the Zap arrives", a
   w.payLastOrder(ONE);
   await page.getByText("Your Zap has arrived").waitFor();
   await page.keyboard.press("Escape");
-  assert.deepEqual(await chips(page), ["21 sats", "10,000 sats", "21 sats"]);
+  assert.deepEqual(await shown(page), ["21", "10,000", "21"]);
 });
 
 test("sees the payment though the wallet leaves the address out of its receipt", async () => {
@@ -124,8 +128,8 @@ test("sees the payment for an account whose Zaps somebody else receives", async 
   w.payLastOrder(ONE);
   await page.getByText("Your Zap has arrived").waitFor();
   await page.reload();
-  await page.locator("any-zap .chip").waitFor();
-  assert.deepEqual(await chips(page), ["21 sats"]);
+  await page.locator("any-zap .card").waitFor();
+  assert.deepEqual(await shown(page), ["21"]);
 });
 
 test("follows changes to the element, and takes its text for the button", async () => {
@@ -140,14 +144,14 @@ test("follows changes to the element, and takes its text for the button", async 
     node.textContent = " ";
   });
   await page.getByText("70 sats").waitFor();
-  assert.deepEqual(await chips(page), ["70 sats"]);
-  assert.equal(await page.locator(".zap-button").innerText(), "⚡ Zap");
+  assert.deepEqual(await shown(page), ["70"]);
+  assert.equal(await page.locator(".zap-button").innerText(), "Send a Zap");
 
   // A button alone asks the relays for nothing, and opens the list.
   await page.locator("any-zap").evaluate((node) => node.setAttribute("show", "button"));
-  await page.locator(".chip").waitFor({ state: "detached" });
+  await page.locator("any-zap .card").waitFor({ state: "detached" });
   await page.locator(".zap-button").click();
-  await page.locator(".zap-list-item").waitFor();
+  await page.locator(".dialog-list .card").waitFor();
 });
 
 test("zaps a relay's administrator without a question, if the page names them", async () => {
@@ -175,10 +179,10 @@ for (const [index, [name, [document, message]]] of Object.entries(doubtful).entr
     await page.locator(".zap-button").click();
     await page.locator(".consent").getByText(message).waitFor();
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.getByRole("button", { name: "21", exact: true }).click();
-    const submit = page.locator(".send-view .primary-button");
+    await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+    const submit = page.locator(".send-view .zap-button");
     assert.ok(await submit.isDisabled());
-    await page.getByPlaceholder("コメント").press("Enter");
+    await page.getByLabel("金額（sats）").press("Enter");
     assert.equal(w.orders.length, 0);
     // One warning is enough.
     assert.equal(await page.getByText("このボタンを置いた人が決めています").count(), 0);
@@ -195,18 +199,19 @@ test("waits for a slow relay to name its administrator, but shows its Zaps meanw
   w.documents["https://relay.test/"] = { pubkey: bob.pubkey };
   w.documentDelayMs = 1500;
   const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
-  await page.locator(".supporters").click();
-  await page.locator(".dialog-zap-list").getByText("50 sats").waitFor();
-  await page.locator(".footer .primary-button").click();
+  await page.locator("any-zap").getByText("50 sats").waitFor();
+  await page.locator("any-zap").evaluate((node) => (node as any).open("list"));
+  await page.locator(".dialog-list").getByText("50 sats").waitFor();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  const submit = page.locator(".send-view .primary-button");
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  const submit = page.locator(".send-view .zap-button");
   assert.equal(await submit.innerText(), "Checking the recipient...");
   assert.ok(await submit.isDisabled());
-  await page.getByPlaceholder("Comment").press("Enter");
+  await page.getByLabel("Amount in sats").press("Enter");
   assert.equal(w.orders.length, 0);
   await page.getByText("somebody other than the administrator").waitFor();
-  assert.equal(await submit.innerText(), "Zap 21 sats");
+  assert.equal(await submit.innerText(), "Send 21 sats");
   assert.ok(await submit.isDisabled());
   await page.getByLabel("Zap this account").check();
   assert.ok(await submit.isEnabled());
@@ -217,7 +222,8 @@ test("a heading of the page's own can't hide which relay is zapped", async () =>
   w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
   const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}" heading="Zap relay.famous.example"`), { mobile: true });
   await page.locator(".zap-button").click();
-  await page.locator("dialog").getByText("To relay.test", { exact: true }).waitFor();
+  await page.locator("dialog .about").getByText("To relay.test", { exact: true }).waitFor();
+  await assertNothingCutOff(page);
   await shoot(page, "33-heading");
 });
 
@@ -282,11 +288,11 @@ test("zaps a relay's contact only after the person has agreed to them", async ()
   const page = await w.page(browser, element('target="wss://relay.test"'), { locale: "ja-JP" });
   await page.locator(".zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  const submit = page.locator(".send-view .primary-button");
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  const submit = page.locator(".send-view .zap-button");
   assert.ok(await submit.isDisabled());
   assert.equal(await page.getByRole("link", { name: "Alice" }).getAttribute("href"), `https://njump.me/${npub}`);
-  await page.getByPlaceholder("コメント").press("Enter");
+  await page.getByLabel("金額（sats）").press("Enter");
   assert.equal(w.orders.length, 0);
   await shoot(page, "12-relay-contact");
   await page.getByLabel("このアカウントに送る").check();
@@ -307,9 +313,9 @@ test("says why a relay or page has nobody to zap", async () => {
     const page = await w.page(browser, element(`target="${id}"`));
     await page.locator(".zap-button").click();
     await page.locator(".error").getByText(message).waitFor();
-    assert.ok(await page.locator(".send-view .primary-button").isDisabled());
+    assert.ok(await page.locator(".send-view .zap-button").isDisabled());
     await page.getByRole("button", { name: "Back" }).click();
-    await page.locator(".dialog-zap-list").getByText(message).waitFor();
+    await page.locator(".dialog-list").getByText(message).waitFor();
     await page.context().close();
   }
 });

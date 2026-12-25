@@ -48,16 +48,16 @@ const button = (attributes = "", target = npub) =>
 /** Sends a Zap and says where its receipt was requested. */
 async function send(page: Page, w: World): Promise<string[]> {
   if (await page.locator("dialog").count() === 0) await page.locator("#open").click();
-  const toForm = page.locator(".footer .primary-button");
+  const toForm = page.locator(".footer .zap-button");
   if (await toForm.isVisible()) await toForm.click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.locator(".send-view .primary-button").click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   return w.orders.at(-1)!.request.tags.find(([name]) => name === "relays")!.slice(1);
 }
 
-const amounts = (page: Page) => page.locator(".zap-amount .number").allInnerTexts();
+const amounts = (page: Page) => page.locator(".dialog-list .amount .number").allInnerTexts();
 
 test("asks for the receipt where the recipient reads, and sees it arrive there", async () => {
   const w = world();
@@ -79,17 +79,17 @@ test("shows what the usual relays have at once, and adds the rest when the relay
   });
   const page = await w.page(browser, button());
   await page.locator("#open").click();
-  await page.locator(".zap-amount").getByText("1,001").waitFor();
-  assert.equal(await page.locator(".zap-amount").getByText(/^7$/).count(), 0);
-  await page.locator(".zap-amount").getByText(/^7$/).waitFor();
-  await page.locator(".zap-amount").getByText(/^9$/).waitFor();
+  await page.locator(".amount").getByText("1,001").waitFor();
+  assert.equal(await page.locator(".amount").getByText(/^7$/).count(), 0);
+  await page.locator(".amount").getByText(/^7$/).waitFor();
+  await page.locator(".amount").getByText(/^9$/).waitFor();
   assert.deepEqual((await amounts(page)).slice(0, 4), ["7", "5", "9", "1,000"]);
   // The zapped post is where its author writes.
   await page.getByText("Only on the relay that Alice writes to").waitFor();
   for (let count = 0; count < 48; ) {
-    await page.locator(".zap-list-item").last().scrollIntoViewIfNeeded();
+    await page.locator(".dialog-list .card").last().scrollIntoViewIfNeeded();
     await page.waitForTimeout(50);
-    count = await page.locator(".zap-list-item").count();
+    count = await page.locator(".dialog-list .card").count();
   }
   const shown = await amounts(page);
   assert.equal(new Set(shown).size, 48);
@@ -138,7 +138,7 @@ test("waits for a newer relay list, as it does for a newer Lightning address", a
   assert.deepEqual(await send(page, w), ["wss://new.test", DEFAULT]);
   w.payLastOrder("wss://new.test");
   await page.getByText("Your Zap has arrived").waitFor();
-  await page.locator(".zap-amount").getByText(/^3$/).waitFor();
+  await page.locator(".amount").getByText(/^3$/).waitFor();
 });
 
 test("uses only the relays that the page names, if it names any", async () => {
@@ -162,15 +162,15 @@ test("reads the relays of who gets the money, also for posts and pages", async (
   for (const [name, attributes, extraTags] of cases) {
     const w = world([LIST], { [DEFAULT]: { events: [other, byAlice] }, [IN]: { events: [zap(6_000, { extraTags })] } });
     const page = await w.page(browser, `<any-zap ${attributes}></any-zap>`);
-    await page.locator(".chip").getByText("6 sats").waitFor().catch(() => assert.fail(name));
+    await page.locator("any-zap .card").getByText("6 sats").waitFor().catch(() => assert.fail(name));
     await page.context().close();
   }
 });
 
 test("many elements for one person share the look-up and the connections", async () => {
   const w = world([LIST], { [IN]: { events: [zap(6_000)] } });
-  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`.repeat(12));
-  await page.locator(".chip").nth(11).waitFor();
+  const page = await w.page(browser, `<any-zap target="${npub}" show="row"></any-zap>`.repeat(12));
+  await page.locator("any-zap .chip").nth(11).waitFor();
   for (const relay of [IN, BOTH, DEFAULT, PROFILES]) assert.equal(w.connections[relay], 1, relay);
   const lookups = w.asked.filter(({ relay, filters }) => relay === PROFILES && filters[0]!.kinds?.includes(10002));
   assert.equal(lookups.filter(({ filters }) => filters[0]!.authors!.includes(alice.pubkey)).length, 1);

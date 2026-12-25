@@ -1,6 +1,6 @@
 import { npubEncode } from "nostr-tools/nip19";
 import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
-import { h, setAccent } from "../dom.ts";
+import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
 import { requestInvoice } from "../lnurl.ts";
@@ -10,29 +10,42 @@ import { Recipient } from "../recipient.ts";
 import { ReferenceLoader } from "../references.ts";
 import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
-import amountStyles from "../styles/amounts.css";
+import commonStyles from "../styles/common.css";
 import styles from "../styles/dialog.css";
+import { themeOf } from "../theme.ts";
 import { explain, pickLanguage, textFor, type Text } from "../text.ts";
 import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
 import { buildZapRequest, signAnonymously, signWithExtension, type ZapReceipt } from "../zap.ts";
+import { arrowLeft, bolt, cross } from "./icons.ts";
 import { InvoiceView } from "./invoice-view.ts";
 import { ListView } from "./list-view.ts";
 import { SendView, type SendRequest } from "./send-view.ts";
 
 type View = ZapDialogView | "invoice";
+type About = ReturnType<typeof describeTarget>;
 
 /** For the page of a shared link, which itself says that the link chose the recipient. */
 export const recipientNote = { isShownByPage: false };
+
+export interface DialogContext {
+  /** Where the widget or button is in the page. The dialog takes the light or dark look from there. */
+  place?: Element;
+  /** Hears of every receipt that the dialog finds. */
+  onReceipt?(receipt: ZapReceipt): void;
+}
 
 export class ZapDialog implements ZapDialogHandle {
   readonly #abort = new AbortController();
   readonly #host = h("div");
   readonly #dialog: HTMLDialogElement;
-  readonly #back = h("button", { type: "button", class: "back-button" }, "←");
-  readonly #zapButton = h("button", { type: "button", class: "primary-button" });
+  readonly #back = h("button", { type: "button", class: "back-button" }, arrowLeft());
+  readonly #zapButton = h("button", { type: "button", class: "zap-button wide" }, bolt());
+  readonly #title = h("h2", { id: "title" });
   /** Stays in place, because screen readers only announce changes to what is already there. */
   readonly #notice = h("p", { class: "notice", role: "status" });
   readonly #views: Record<View, HTMLElement>;
+  /** What the header says in each view, and what is under it. */
+  readonly #headings: Record<View, { title: string; isHidden?: boolean; below: HTMLElement }>;
 
   readonly #text: Text;
   readonly #relays: string[];
@@ -50,8 +63,7 @@ export class ZapDialog implements ZapDialogHandle {
   /** Counts up when the person leaves the form, so that a Zap they walked away from isn't paid. */
   #attempt = 0;
 
-  /** `onReceipt` hears of every receipt that the dialog finds. */
-  constructor(options: ZapDialogOptions, onReceipt?: (receipt: ZapReceipt) => void) {
+  constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const { client, profiles } = sharedStores();
     const { signal } = this.#abort;
     const language = pickLanguage(options.lang);
@@ -62,6 +74,7 @@ export class ZapDialog implements ZapDialogHandle {
     const configured = cleanRelays(options.relays ?? []);
     this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
     this.#receiptRelays = Promise.resolve(this.#relays);
+    const amountColors = options.amountColors ?? true;
 
     this.#feed = new ZapFeed(client, target, this.#relays, (receipt) => {
       this.#onReceipt(receipt);
@@ -73,14 +86,21 @@ export class ZapDialog implements ZapDialogHandle {
       profiles,
       relays: this.#relays,
       references,
-      amountColors: options.amountColors ?? true,
+      checkNames: true,
+      amountColors,
       text,
       language,
       signal,
     });
-    this.#send = new SendView(text, options.anonymous ?? false, (request) => this.#requestZap(request));
+    this.#send = new SendView({
+      text,
+      anonymous: options.anonymous ?? false,
+      amountColors,
+      about: this.#describe(options.heading, about, recipient !== undefined),
+      onSubmit: (request) => this.#requestZap(request),
+    });
     if (recipient) this.#send.awaitCheck();
-    this.#invoice = new InvoiceView(text, () => {
+    this.#invoice = new InvoiceView(text, amountColors, () => {
       this.#show("list");
       this.#send.reset();
       this.#announce(text.sent);
@@ -118,16 +138,20 @@ export class ZapDialog implements ZapDialogHandle {
       },
     });
 
-    // Whoever placed the button can write any heading, so the form itself says which site or relay it is for.
-    const hidesTarget = options.heading?.trim() && (about.type === "page" || about.type === "relay");
     this.#views = {
       list: h("div", { class: "view" }, this.#list.element, h("div", { class: "footer" }, this.#zapButton)),
-      send: h("div", { class: "view" }, hidesTarget ? h("p", { class: "zapped-address" }, text.titleTo(about.label)) : undefined, this.#send.element),
+      send: h("div", { class: "view" }, this.#send.element),
       invoice: h("div", { class: "view" }, this.#invoice.element),
     };
     for (const view of Object.values(this.#views)) view.tabIndex = -1;
-    this.#dialog = this.#createDialog(options.heading, about, language);
-    setAccent(this.#dialog, options.color);
+    const zapTo = text.titleTo(about.label);
+    this.#headings = {
+      list: { title: options.heading?.trim() || text.received, below: h("p", { class: "zapped" }, targetLink(about)) },
+      send: { title: zapTo, isHidden: true, below: this.#send.recipient },
+      invoice: { title: text.payment, below: h("p", { class: "zapped" }, zapTo) },
+    };
+    this.#dialog = this.#createDialog(options.theme ?? themeOf(place), language);
+    setButtonColor(this.#dialog, options.color);
 
     this.#show(options.view ?? "list");
     this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
@@ -142,34 +166,35 @@ export class ZapDialog implements ZapDialogHandle {
     this.#dialog.close();
   }
 
-  #createDialog(
-    title: string | undefined,
-    { label, link }: ReturnType<typeof describeTarget>,
-    language: string,
-  ): HTMLDialogElement {
-    const custom = title?.trim();
-    const heading = h(
-      "h2",
-      { id: "title", class: `dialog-title${custom ? " custom-title" : ""}` },
-      h(
-        "a",
-        { href: link, target: "_blank", rel: "noopener noreferrer" },
-        custom || this.#text.titleTo(label),
-      ),
+  /**
+   * Says in the form what is zapped. Whoever placed the button can write any heading, so the target
+   * itself is always there, except for an account that is also the recipient named above.
+   */
+  #describe(heading: string | undefined, about: About, hasRecipient: boolean): HTMLElement | undefined {
+    const custom = heading?.trim();
+    const isNamedAbove = about.type === "profile" && !hasRecipient;
+    if (!custom && isNamedAbove) return undefined;
+    return h(
+      "div",
+      { class: "about" },
+      custom ? h("strong", {}, custom) : undefined,
+      isNamedAbove ? undefined : h("p", { class: "zapped" }, targetLink(about, this.#text.titleTo(about.label))),
     );
-    const closeButton = h("button", { type: "button", class: "close-button" }, "✕");
-    closeButton.setAttribute("aria-label", this.#text.close);
+  }
+
+  #createDialog(theme: string, language: string): HTMLDialogElement {
+    const closeButton = h("button", { type: "button", class: "close-button", label: this.#text.close }, cross());
     this.#back.setAttribute("aria-label", this.#text.back);
-    this.#zapButton.textContent = `⚡ ${this.#text.zap}`;
+    this.#zapButton.append(this.#text.zap);
     const dialog = h(
       "dialog",
-      { class: "dialog", lang: language },
-      h("header", {}, this.#back, heading, closeButton),
+      { class: `look dialog ${theme}`, lang: language },
+      h("header", {}, this.#back, h("div", { class: "heading" }, this.#title, ...Object.values(this.#headings).map(({ below }) => below)), closeButton),
       this.#notice,
       ...Object.values(this.#views),
     );
     dialog.setAttribute("aria-labelledby", "title");
-    this.#host.attachShadow({ mode: "open" }).append(h("style", {}, amountStyles + styles), dialog);
+    this.#host.attachShadow({ mode: "open" }).append(h("style", {}, commonStyles + styles), dialog);
 
     const { signal } = this.#abort;
     closeButton.addEventListener("click", () => this.close());
@@ -211,6 +236,11 @@ export class ZapDialog implements ZapDialogHandle {
 
   #show(view: View): void {
     for (const [name, element] of Object.entries(this.#views)) element.hidden = name !== view;
+    for (const [name, { below }] of Object.entries(this.#headings)) below.hidden = name !== view;
+    const { title, isHidden } = this.#headings[view];
+    this.#title.textContent = title;
+    this.#title.className = `dialog-title${isHidden ? " said" : ""}`;
+    this.#dialog.classList.toggle("is-list", view === "list");
     this.#back.hidden = view === "list";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
@@ -286,4 +316,8 @@ export class ZapDialog implements ZapDialogHandle {
     this.#feed.close();
     this.#host.remove();
   }
+}
+
+function targetLink({ label, link }: About, text = label): HTMLAnchorElement {
+  return h("a", { href: link, target: "_blank", rel: "noopener noreferrer", title: label }, text);
 }

@@ -1,7 +1,7 @@
 import { isButton, readOptions } from "./attributes.ts";
 import type { ZapDialogHandle, ZapDialogOptions } from "./options.ts";
 import { ZapDialog } from "./ui/dialog.ts";
-import { defineSupporters } from "./ui/supporters.ts";
+import { defineWidget } from "./ui/widget.ts";
 
 export type { AnyZapElement, ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "./options.ts";
 
@@ -17,7 +17,8 @@ function onClick(event: MouseEvent): void {
   const button = event.composedPath().find((node): node is Element => node instanceof Element && isButton(node));
   if (!button) return;
   try {
-    openZapDialog(readOptions(button));
+    // Around the button, since its own text can be light on any page.
+    new ZapDialog(readOptions(button), { place: button.parentElement ?? document.body });
     // A link can lead somewhere for visitors without the script, and a button can be in a form.
     event.preventDefault();
   } catch (error) {
@@ -36,7 +37,7 @@ function start(): void {
   page[LISTENING] = true;
   // Capture, so that a page that stops the click from bubbling doesn't break the button.
   document.addEventListener("click", onClick, { capture: true });
-  defineSupporters();
+  defineWidget();
 }
 
 start();

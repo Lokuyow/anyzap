@@ -1,0 +1,171 @@
+/* The widget in somebody else's page. It takes that page's font and text color. */
+
+:host {
+  display: block;
+}
+
+:host([hidden]) {
+  display: none !important;
+}
+
+.look {
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-shadow: none;
+  text-transform: none;
+  white-space: normal;
+  word-break: normal;
+
+  /* The page named its look itself, so its text color may not fit. */
+  &.is-named {
+    color: #0f0f0f;
+
+    &.dark {
+      color: #f1f1f2;
+    }
+  }
+}
+
+.theme-sensor {
+  position: absolute;
+  transition: color 1ms;
+}
+
+/* The list */
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+
+  & strong {
+    font-size: 18px;
+    font-weight: 900;
+  }
+}
+
+/* As high as two cards, so that the page doesn't move if there is nothing to show after all. */
+.waiting,
+.empty {
+  height: 110px;
+}
+
+.waiting {
+  display: grid;
+  gap: 6px;
+
+  & span {
+    border-radius: 6px;
+    background: var(--plain);
+    animation: skeleton 1.6s ease-in-out infinite alternate;
+  }
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: auto;
+  min-height: 110px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--plain);
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.list-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  & > * {
+    margin-top: 6px;
+  }
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+
+  &:hover {
+    background: var(--plain);
+  }
+
+  &.quiet {
+    font-weight: 400;
+    text-decoration: underline;
+  }
+
+  &[aria-disabled="true"] {
+    opacity: 0.65;
+    cursor: progress;
+  }
+}
+
+/* One row */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  & .zap-button {
+    flex-shrink: 0;
+    min-height: 34px;
+    padding: 6px 12px 6px 9px;
+    border-radius: 5px;
+    font-size: 14px;
+  }
+}
+
+/* What doesn't fit wraps to a second line, which is cut off. So the row never pushes the page down. */
+.supporters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  text-align: start;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px 0 5px;
+  border-radius: 5px;
+  background: var(--top, var(--plain));
+  color: var(--on-top, inherit);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+
+  & .avatar {
+    width: 24px;
+    height: 24px;
+  }
+}

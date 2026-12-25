@@ -12,6 +12,7 @@ export const ATTRIBUTES = [
   "view",
   "heading",
   "color",
+  "theme",
   "amount-colors",
   "anonymous",
   "lang",
@@ -40,6 +41,7 @@ export function readOptions(element: Element): ZapDialogOptions {
   const target = read("target");
   if (!target) throw new Error("The element names nothing to zap");
   const view = read("view");
+  const theme = read("theme");
   const anonymous = element.getAttribute(isTag ? "anonymous" : "data-anyzap-anonymous");
   return {
     target: target === "page" ? pageUrl() : target,
@@ -51,6 +53,7 @@ export function readOptions(element: Element): ZapDialogOptions {
     anonymous: anonymous !== null && anonymous !== "false",
     lang: read("lang"),
     color: read("color"),
+    theme: theme === "light" || theme === "dark" ? theme : undefined,
   };
 }
 

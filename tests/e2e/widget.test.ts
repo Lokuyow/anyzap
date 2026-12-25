@@ -62,11 +62,11 @@ test("lists received Zaps with comments and what they were for", async () => {
   await page.click("#open");
   await page.getByText("Good morning, this is the post").waitFor();
   await page.getByText("My article").waitFor();
-  assert.equal(await page.locator(".zap-list-item").count(), 3);
-  assert.deepEqual(await page.locator(".zap-amount .number").allInnerTexts(), ["21", "10,000", "500"]);
-  assert.equal(await text(page, ".zap-list-item:first-child .zap-details"), "<b>nice</b>");
+  assert.equal(await page.locator(".dialog-list .card").count(), 3);
+  assert.deepEqual(await page.locator(".dialog-list .amount .number").allInnerTexts(), ["21", "10,000", "500"]);
+  assert.equal(await text(page, ".dialog-list .card:first-child .comment"), "<b>nice</b>");
   await page.getByText("Bob <img").first().waitFor();
-  assert.equal(await page.locator(".zap-list-item:nth-child(3) .sender-name").innerText(), "anonymous");
+  assert.equal(await page.locator(".dialog-list .card:nth-child(3) .sender-name").innerText(), "anonymous");
   await shoot(page, "1-list");
 });
 
@@ -74,13 +74,13 @@ test("sends a Zap and shows it in the list as soon as the receipt arrives", asyn
   const w = world([zap(100_000, { created_at: now() - 100 })]);
   const page = await w.page(browser, listButton);
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByText("this Zap will be anonymous").waitFor();
-  await page.getByRole("button", { name: "500", exact: true }).click();
+  await page.getByRole("radio", { name: "500 sats", exact: true }).check();
   await page.getByPlaceholder("Comment (optional)").fill("ありがとう！");
   await shoot(page, "2-send");
-  await page.getByRole("button", { name: "Zap 500 sats" }).click();
+  await page.getByRole("button", { name: "Send 500 sats" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   await shoot(page, "3-invoice");
 
@@ -88,7 +88,7 @@ test("sends a Zap and shows it in the list as soon as the receipt arrives", asyn
   assert.equal(request.content, "ありがとう！");
   assert.deepEqual(request.tags.find((tag) => tag[0] === "relays"), ["relays", ONE, TWO]);
   assert.ok(request.tags.some((tag) => tag[0] === "anon"));
-  assert.equal(await page.locator(".invoice-view a.primary-button").getAttribute("href"), `lightning:${invoice}`);
+  assert.equal(await page.locator(".invoice-view a.zap-button").getAttribute("href"), `lightning:${invoice}`);
   await page.getByRole("button", { name: "Copy invoice" }).click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), invoice);
 
@@ -99,8 +99,8 @@ test("sends a Zap and shows it in the list as soon as the receipt arrives", asyn
 
   w.payLastOrder(TWO);
   await page.getByText("Your Zap has arrived").waitFor();
-  assert.match(await text(page, ".zap-list-item.just-arrived"), /ありがとう！/);
-  assert.equal(await page.locator(".zap-list-item").count(), 3);
+  assert.match(await text(page, ".dialog-list .card.just-arrived"), /ありがとう！/);
+  assert.equal(await page.locator(".dialog-list .card").count(), 3);
   await shoot(page, "4-arrived");
 });
 
@@ -111,7 +111,7 @@ test("marks a receipt that the recipient's wallet didn't sign, and gives it no c
   await page.click("#open");
   await page.locator(".unverified:visible").waitFor();
   assert.equal(await page.locator(".unverified:visible").count(), 1);
-  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
+  assert.equal(await page.locator(".card.zap-amount-10k").count(), 0);
   await shoot(page, "5-unverified");
 });
 
@@ -132,11 +132,11 @@ test("signs with the extension, and pays with WebLN", async () => {
   await page.click("#open");
   await page.getByText("No Zaps yet!").waitFor();
   await shoot(page, "6-empty");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.ok(await page.getByLabel("Zap anonymously").isVisible());
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.getByText("Payment sent.").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
   assert.equal(await page.evaluate(() => (window as unknown as { paid: string }).paid), w.orders[0]!.invoice);
@@ -154,19 +154,19 @@ test("doesn't pay a Zap that the person backed out of", async () => {
     },
   });
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByPlaceholder("Amount in sats").fill("1.5");
+  await page.getByLabel("Amount in sats").fill("1.5");
   await page.keyboard.press("Enter");
   await page.getByText("Enter a whole number").waitFor();
-  await page.getByRole("button", { name: "10,000" }).click();
-  await page.getByRole("button", { name: "Zap 10,000 sats" }).click();
+  await page.getByRole("radio", { name: "10,000 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 10,000 sats" }).click();
   await page.getByText("Getting an invoice...").waitFor();
   await page.getByRole("button", { name: "Back" }).click();
   await page.waitForTimeout(2000);
   assert.equal(w.orders.length, 0);
   assert.equal(await page.evaluate(() => "paid" in window), false);
-  assert.ok(await page.locator(".dialog-zap-list").isVisible());
+  assert.ok(await page.locator(".dialog-list").isVisible());
 });
 
 test("doesn't pay when the person goes back before the browser wallet is ready", async () => {
@@ -178,10 +178,10 @@ test("doesn't pay when the person goes back before the browser wallet is ready",
     },
   });
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   await page.getByRole("button", { name: "Back" }).click();
   await page.waitForTimeout(1200);
@@ -196,11 +196,11 @@ test("pays the address in the newest profile, though only a slow relay has it", 
   };
   const page = await w.page(browser, listButton);
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   // The old profile shows first, and the person is quick.
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
   await page.getByText("to alice@new.wallet.test").waitFor();
@@ -211,8 +211,8 @@ test("finds the receipt after a trip to a wallet app that cut the connections", 
   const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   w.dropConnections();
   w.payLastOrder(ONE);
@@ -239,7 +239,7 @@ test("works with nostr-zap's attributes, on buttons added later, and finds a pos
   await add(button(`data-npub="${npub}" data-note-id="${noteEncode(post.id)}" data-relays="${ONE}" data-button-color="#ff0"`));
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
-  assert.equal(await page.locator(".send-view .primary-button").evaluate((node) => getComputedStyle(node).color), "rgb(0, 0, 0)");
+  assert.equal(await page.locator(".send-view .zap-button").evaluate((node) => getComputedStyle(node).color), "rgb(0, 0, 0)");
   await page.getByRole("button", { name: "Close" }).click();
   await page.locator("dialog").waitFor({ state: "detached" });
 
@@ -248,7 +248,7 @@ test("works with nostr-zap's attributes, on buttons added later, and finds a pos
     await add(button(`data-anyzap-target="${id}" data-anyzap-view="send" data-anyzap-relays="${ONE}"`));
     await page.click("#open");
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.getByPlaceholder("Amount in sats").fill("7");
+    await page.getByLabel("Amount in sats").fill("7");
     await page.keyboard.press("Enter");
     await page.getByText("Waiting for the payment...").waitFor();
     await page.keyboard.press("Escape");
@@ -265,10 +265,10 @@ test("works with nostr-zap-view 1's attributes", async () => {
   const old = `data-title="My Zaps" data-nzv-id="${npub}" data-zap-color-mode="false" data-relay-urls="${ONE}"`;
   const page = await w.page(browser, button(old));
   await page.click("#open");
-  await page.locator(".zap-list-item").nth(1).waitFor();
+  await page.locator(".dialog-list .card").nth(1).waitFor();
   assert.equal(await text(page, "h2"), "My Zaps");
-  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
-  await page.locator(".footer .primary-button").click();
+  assert.equal(await page.locator(".card.zap-amount-10k").count(), 0);
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
 });
 
@@ -297,30 +297,30 @@ test("says so when the recipient can't receive Zaps, or no relay answers", async
   await page.getByText("Couldn't reach the relays.").waitFor();
   w.relays["wss://gone.test"] = { events: [zap(21_000)] };
   await page.getByRole("button", { name: "Try again" }).click();
-  await page.locator(".zap-list-item").waitFor();
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".dialog-list .card").waitFor();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("they can't receive Zaps").waitFor();
-  assert.ok(await page.locator(".send-view .primary-button").isDisabled());
+  assert.ok(await page.locator(".send-view .zap-button").isDisabled());
 });
 
 test("loads older Zaps on scroll, and fits a phone", async () => {
   const w = world(Array.from({ length: 65 }, (_, index) => zap((index + 1) * 1000, { created_at: 5000 - index })));
   const page = await w.page(browser, listButton, { mobile: true });
   await page.click("#open");
-  await page.locator(".zap-list-item").nth(10).waitFor();
+  await page.locator(".dialog-list .card").nth(10).waitFor();
   await shoot(page, "7-phone-list");
   for (let i = 0; i < 20 && (await page.locator(".list-end").isVisible()); i++) {
-    await page.locator(".dialog-zap-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
+    await page.locator(".dialog-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
     await page.waitForTimeout(100);
   }
-  assert.equal(await page.locator(".zap-list-item").count(), 65);
-  const order = await page.locator(".zap-list-item .zap-amount .number").allInnerTexts();
+  assert.equal(await page.locator(".dialog-list .card").count(), 65);
+  const order = await page.locator(".dialog-list .card .amount .number").allInnerTexts();
   assert.deepEqual(order, Array.from({ length: 65 }, (_, index) => String(index + 1)));
 
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   await shoot(page, "8-phone-invoice");
   const overflow = await page.locator("dialog").evaluate((node) => node.scrollWidth > node.clientWidth);
@@ -331,19 +331,19 @@ test("speaks the visitor's language, or the one that the button names", async ()
   const w = world([zap(1000, { sender: carol, extraTags: [["anon"]] })]);
   const page = await w.page(browser, listButton, { locale: "ja-JP" });
   await page.click("#open");
-  await page.getByText("匿名", { exact: true }).waitFor();
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".dialog-list").getByText("匿名", { exact: true }).waitFor();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("匿名のZapになります").waitFor();
-  await page.getByRole("button", { name: "500", exact: true }).click();
+  await page.getByRole("radio", { name: "500 sats", exact: true }).check();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "500 satsをZap" }).click();
+  await page.getByRole("button", { name: "500 satsを送る" }).click();
   await page.getByText("支払いを待っています...").waitFor();
   await shoot(page, "9-ja-invoice");
   await page.getByRole("button", { name: "閉じる" }).click();
   await page.locator("dialog").waitFor({ state: "detached" });
   await page.locator("#open").evaluate((node) => node.setAttribute("data-anyzap-lang", "en"));
   await page.click("#open");
-  await page.getByText("anonymous", { exact: true }).waitFor();
+  await page.locator(".dialog-list").getByText("anonymous", { exact: true }).waitFor();
 });
 
 test("follows a post that names one other receiver, and says when it asks for a split", async () => {
@@ -375,18 +375,149 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
       const inner = document.activeElement?.shadowRoot?.activeElement;
       return inner?.getAttribute("name") ?? inner?.className ?? document.activeElement?.id;
     });
-  await page.locator(".footer .primary-button").focus();
+  await page.locator(".footer .zap-button").focus();
   await page.keyboard.press("Enter");
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await focused(), "amount");
-  await page.keyboard.type("21");
+  await page.keyboard.type("2100");
+  assert.equal(await page.getByLabel("Amount in sats").inputValue(), "2,100");
+  // Past the comment to the scale, which takes one stop with each arrow key.
+  for (const name of ["comment", "scale"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), name);
+  }
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Send 100 sats" }).waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.getByRole("button", { name: "Send 21 sats" }).waitFor();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByText("Waiting for the payment...").waitFor();
   await page.keyboard.press("Tab");
-  assert.equal(await focused(), "secondary-button");
+  assert.equal(await focused(), "wallet");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert.equal(await focused(), "open");
+});
+
+test("shows the Zap as it will look while it is written, whatever the amount", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  const card = page.locator(".draft");
+  const amount = page.getByLabel("Amount in sats");
+  const look = () =>
+    card.evaluate((node) => ({
+      top: getComputedStyle(node.querySelector(".card-top")!).backgroundColor,
+      knob: getComputedStyle(node.getRootNode() instanceof ShadowRoot ? (node.getRootNode() as ShadowRoot).querySelector(".knob")! : node).borderTopColor,
+      isBig: node.classList.contains("big"),
+    }));
+  const chosen = () => page.locator(".scale input:checked").evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+
+  await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+  assert.equal(await amount.inputValue(), "500");
+  assert.deepEqual(await look(), { top: "rgb(0, 191, 165)", knob: "rgb(0, 191, 165)", isBig: false });
+  // An amount between two stops has the color of the lower one, and chooses neither.
+  await amount.fill("4999");
+  assert.deepEqual(await look(), { top: "rgb(230, 81, 0)", knob: "rgb(230, 81, 0)", isBig: false });
+  assert.deepEqual(await chosen(), []);
+  await amount.fill("５０００");
+  assert.equal(await amount.inputValue(), "5,000");
+  assert.deepEqual(await look(), { top: "rgb(194, 24, 91)", knob: "rgb(194, 24, 91)", isBig: true });
+  assert.deepEqual(await chosen(), ["5000"]);
+
+  // The card grows with the comment, also when a larger amount makes that larger.
+  const comment = page.getByLabel("Comment (optional)");
+  const isCut = () => comment.evaluate((node) => node.scrollHeight > node.clientHeight + 1);
+  await amount.fill("100");
+  await comment.fill("Thanks a lot for writing all of this down. ".repeat(3).trim());
+  assert.equal(await isCut(), false);
+  await amount.fill("5000");
+  assert.equal(await isCut(), false);
+
+  // The cursor stays behind the digit that was typed.
+  await amount.evaluate((node: HTMLInputElement) => node.setSelectionRange(1, 1));
+  await page.keyboard.type("12");
+  assert.equal(await amount.inputValue(), "512,000");
+  assert.equal(await amount.evaluate((node: HTMLInputElement) => node.selectionStart), 3);
+
+  for (const wrong of ["", "1.5", "-3", "0", "ten"]) {
+    await amount.fill(wrong);
+    await page.getByRole("button", { name: "Send a Zap" }).click();
+    await page.getByText("Enter a whole number").waitFor();
+    assert.equal((await look()).top, "rgba(0, 0, 0, 0)", wrong);
+  }
+  assert.equal(w.orders.length, 0);
+});
+
+test("the scale changes on a tap or a pull to the side, but not when a finger scrolls past", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'), { mobile: true });
+  await page.setViewportSize({ width: 375, height: 420 });
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  const amount = page.getByLabel("Amount in sats");
+  await page.locator(".scale").scrollIntoViewIfNeeded();
+  const box = (await page.locator(".scale").boundingBox())!;
+  const at = (stop: number) => box.x + (box.width * (stop + 0.5)) / 8;
+  const y = box.y + 20;
+  const touch = await page.context().newCDPSession(page);
+  const send = (type: string, points: Array<[number, number]>) =>
+    touch.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points.map(([x, y]) => ({ x, y })) });
+
+  const scrolled = () => page.locator(".send-view").evaluate((node) => node.scrollTop);
+  const before = await scrolled();
+  await send("touchStart", [[at(6), y]]);
+  for (let step = 1; step <= 10; step++) await send("touchMove", [[at(6) + step, y - step * 9]]);
+  await send("touchEnd", []);
+  assert.equal(await amount.inputValue(), "100");
+  await page.waitForTimeout(200);
+  assert.notEqual(await scrolled(), before);
+  await page.locator(".send-view").evaluate((node, top) => (node.scrollTop = top), before);
+
+  await send("touchStart", [[at(1), y]]);
+  for (let step = 1; step <= 8; step++) await send("touchMove", [[at(1) + ((at(5) - at(1)) * step) / 8, y]]);
+  await send("touchEnd", []);
+  assert.equal(await amount.inputValue(), "2,000");
+  await page.getByRole("radio", { name: "2,000 sats" }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await amount.inputValue(), "5,000");
+  await page.keyboard.press("ArrowLeft");
+
+  // The mouse works the same way, and where a pull ends isn't a click on that stop.
+  await page.mouse.move(at(5), y);
+  await page.mouse.down();
+  assert.equal(await amount.inputValue(), "2,000");
+  await page.mouse.move(at(7) + 200, y + 30, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await amount.inputValue(), "10,000");
+  await page.mouse.click(at(3), y);
+  assert.equal(await amount.inputValue(), "500");
+
+  // Let go just outside, and then only passing over it.
+  await page.mouse.move(at(3), box.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(at(3), box.y - 6);
+  await page.mouse.up();
+  await page.mouse.move(at(3), y);
+  await page.mouse.move(at(7), y, { steps: 5 });
+  assert.equal(await amount.inputValue(), "500");
+});
+
+test("what is on its way can't be changed any more", async () => {
+  const w = world();
+  w.relays[SLOW_PROFILES] = { events: [], delayMs: 1500 };
+  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.getByText("Getting an invoice...").waitFor();
+  await page.locator(".stop").nth(7).click({ force: true });
+  await page.locator(".invoice-view").waitFor();
+  assert.equal(await page.locator(".due .number").innerText(), "100");
+  assert.equal(w.orders[0]!.request.tags.find(([name]) => name === "amount")![1], "100000");
 });
 
 test("fits small screens, and survives a double click", async () => {
@@ -395,7 +526,7 @@ test("fits small screens, and survives a double click", async () => {
   for (const [width, height, name] of [[320, 568, "portrait"], [667, 375, "landscape"]] as const) {
     await page.setViewportSize({ width, height });
     await page.dblclick("#open");
-    await page.locator(".zap-list-item").waitFor();
+    await page.locator(".dialog-list .card").waitFor();
     const fits = () =>
       page.locator("dialog").evaluate((node) => {
         const box = node.getBoundingClientRect();
@@ -403,11 +534,11 @@ test("fits small screens, and survives a double click", async () => {
       });
     assert.ok(await fits());
     await shoot(page, `10-${name}-list`);
-    await page.locator(".footer .primary-button").click();
+    await page.locator(".footer .zap-button").click();
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.getByRole("button", { name: "10,000" }).click();
-    await page.locator(".send-view .primary-button").click();
-    await page.locator(".invoice-view a.primary-button").scrollIntoViewIfNeeded();
+    await page.getByRole("radio", { name: "10,000 sats", exact: true }).check();
+    await page.locator(".send-view .zap-button").click();
+    await page.locator(".invoice-view a.zap-button").scrollIntoViewIfNeeded();
     assert.ok(await fits());
     await shoot(page, `10-${name}-invoice`);
     await page.locator(".close-button").click();
@@ -424,9 +555,9 @@ test("marks a Zap that somebody sent to themselves, though the same provider sig
   const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(post.id)}" data-anyzap-relays="${ONE}"`));
   await page.click("#open");
   await page.locator(".unverified:visible").waitFor();
-  assert.match(await text(page, ".zap-list-item:has(.unverified:not([hidden]))"), /9,000,000/);
+  assert.match(await text(page, ".dialog-list .card:has(.unverified:not([hidden]))"), /9,000,000/);
   assert.equal(await page.locator(".unverified:visible").count(), 1);
-  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
+  assert.equal(await page.locator(".card.zap-amount-10k").count(), 0);
 });
 
 test("shows no receipt as verified when the recipient's wallet can't be asked", async () => {
@@ -435,7 +566,7 @@ test("shows no receipt as verified when the recipient's wallet can't be asked", 
   const page = await w.page(browser, listButton);
   await page.click("#open");
   await page.locator(".unverified:visible").waitFor();
-  assert.equal(await page.locator(".zap-amount-10k").count(), 0);
+  assert.equal(await page.locator(".card.zap-amount-10k").count(), 0);
 });
 
 /** Opens the form, and adds an extension only when told to. */
@@ -457,8 +588,8 @@ test("finds an extension that loads after the form has opened", async () => {
   const { page, addExtension } = await openWithLateExtension(w);
   await addExtension();
   await page.getByText("Anyone will be able to see your name").waitFor();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
 });
@@ -466,13 +597,13 @@ test("finds an extension that loads after the form has opened", async () => {
 test("keeps its word about the name when an extension appears while the form is filled in", async () => {
   const w = world();
   const { page, addExtension } = await openWithLateExtension(w);
-  await page.getByRole("button", { name: "21", exact: true }).click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
   await addExtension();
   const anonymous = page.getByRole("checkbox", { name: "Zap anonymously" });
   await anonymous.waitFor();
   assert.ok(await anonymous.isChecked());
   assert.ok(await page.getByText("Your name won't be shown").isVisible());
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.notEqual(w.orders[0]!.request.pubkey, bob.pubkey);
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
@@ -500,11 +631,11 @@ test("looks for the post again after it wasn't found", async () => {
   const late = sign(alice, { kind: 1, content: "Not there yet" });
   const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(late.id)}" data-anyzap-relays="${ONE}"`));
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("Couldn't find the post").waitFor();
   w.publish(ONE, late);
   await page.getByRole("button", { name: "Back" }).click();
-  await page.locator(".footer .primary-button").click();
+  await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await page.getByText("Couldn't find the post").count(), 0);
 });
@@ -522,9 +653,9 @@ test("sees the payment though the wallet's clock is minutes behind", async () =>
   const w = world();
   const page = await w.page(browser, listButton);
   await page.click("#open");
-  await page.locator(".footer .primary-button").click();
-  await page.getByRole("button", { name: "21", exact: true }).click();
-  await page.getByRole("button", { name: "Zap 21 sats" }).click();
+  await page.locator(".footer .zap-button").click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
   await page.locator(".invoice-view").waitFor();
   w.payLastOrder(ONE, now() - 300);
   await page.getByText("Your Zap has arrived").waitFor();

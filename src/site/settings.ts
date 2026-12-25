@@ -8,14 +8,17 @@ export interface Settings {
   npub?: string;
   /** Empty for the widget's own choice. */
   relays: string[];
-  /** #rrggbb, or undefined for the widget's own color. */
+  /** Color of the button as #rrggbb, or undefined for the widget's own. */
   color?: string;
 }
+
+/** How <any-zap> looks: a list of cards, a single row, or nothing but the button. */
+export type Show = "list" | "row" | "button";
 
 export interface EmbedSettings extends Settings {
   /** Count Zaps for each page that the code is on, not for `id`. */
   perPage: boolean;
-  supporters: boolean;
+  show: Show;
   /** Text of the button. Empty for the widget's own text. */
   label: string;
 }
@@ -25,12 +28,12 @@ export const SCRIPT_URL = "https://cdn.jsdelivr.net/npm/anyzap@1";
 
 /** The attributes of <any-zap> for these settings. */
 export function toAttributes(settings: EmbedSettings): Record<string, string> {
-  const { id, npub, relays, color, perPage, supporters } = settings;
+  const { id, npub, relays, color, perPage, show } = settings;
   return {
     target: perPage ? "page" : id,
     ...(npub && { to: npub }),
     ...(relays.length > 0 && { relays: relays.join(",") }),
-    ...(!supporters && { show: "button" }),
+    ...(show !== "list" && { show }),
     ...(color && { color }),
   };
 }
