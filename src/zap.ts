@@ -1,4 +1,5 @@
 import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools/pure";
+import type { Account } from "./account.ts";
 import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
@@ -63,11 +64,11 @@ export function signAnonymously(template: EventTemplate): NostrEvent {
   return finalizeEvent({ ...template, tags: [...template.tags, ["anon"]] }, generateSecretKey());
 }
 
-/** Signs with the sender's NIP-07 extension. */
-export async function signWithExtension(template: EventTemplate): Promise<NostrEvent> {
+/** Signs with the account that is logged in to the page, or else with the sender's NIP-07 extension. */
+export async function signAsSender(template: EventTemplate, account?: Account): Promise<NostrEvent> {
   let signed: NostrEvent | undefined;
   try {
-    signed = await window.nostr?.signEvent(template);
+    signed = await (account ?? window.nostr)?.signEvent(template);
   } catch {
     // Most often the person declined.
   }
@@ -77,6 +78,8 @@ export async function signWithExtension(template: EventTemplate): Promise<NostrE
   const unchanged =
     kind === template.kind && content === template.content && JSON.stringify(tags) === JSON.stringify(template.tags);
   if (!unchanged || !verifyEvent(event)) throw new ZapError("badSignature");
+  // The form named the account that is logged in.
+  if (account && pubkey !== account.pubkey) throw new ZapError("notSigned");
   return event;
 }
 

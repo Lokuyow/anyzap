@@ -1,4 +1,5 @@
 import { npubEncode } from "nostr-tools/nip19";
+import { currentAccount } from "../account.ts";
 import { h } from "../dom.ts";
 import type { ProfileStore } from "../profiles.ts";
 import { shorten } from "../target.ts";
@@ -19,8 +20,9 @@ const ANSWER_MS = 30_000;
 let known: string | undefined;
 
 /**
- * Who the Zap will be from, as the list will show it. The extension is only asked for the account
- * when the person presses the button here, because most extensions then ask them something.
+ * Who the Zap will be from, as the list will show it: whoever is logged in to the page, or else the
+ * account of the extension. The extension is only asked for it when the person presses the button
+ * here, because most extensions then ask them something.
  */
 export class SenderLine {
   readonly #options: SenderLineOptions;
@@ -44,33 +46,38 @@ export class SenderLine {
     this.#button.textContent = options.text.showName;
     this.element = h("div", { class: "you" }, this.#picture, h("div", { class: "sender" }, this.#name, this.#hint), this.#button);
     options.signal.addEventListener("abort", () => this.#unwatch?.());
-    if (known) this.show(known);
     this.#render();
   }
 
   update(isAnonymous: boolean): void {
+    const pubkey = currentAccount()?.pubkey ?? known;
     const canAsk = Boolean(window.nostr?.getPublicKey);
-    if (isAnonymous === this.#isAnonymous && canAsk === this.#canAsk) return;
+    if (isAnonymous === this.#isAnonymous && canAsk === this.#canAsk && pubkey === this.#pubkey) return;
     this.#isAnonymous = isAnonymous;
     this.#canAsk = canAsk;
+    if (pubkey !== this.#pubkey) this.#follow(pubkey);
     this.#render();
   }
 
-  /** Shows an account that the extension gave or signed with. */
-  show(pubkey: string): void {
+  /** Shows the account that the extension gave or signed with. */
+  showExtension(pubkey: string): void {
     known = pubkey;
+    this.update(this.#isAnonymous);
+  }
+
+  #follow(pubkey: string | undefined): void {
     const { profiles, relays, signal } = this.#options;
-    if (pubkey === this.#pubkey || signal.aborted) return;
     this.#pubkey = pubkey;
-    this.#isLoading = true;
     this.#unwatch?.();
+    this.#unwatch = undefined;
+    if (!pubkey || signal.aborted) return;
+    this.#isLoading = true;
     this.#unwatch = profiles.watch(pubkey, () => this.#render());
     void profiles.load(pubkey, relays).then(() => {
       if (pubkey !== this.#pubkey) return;
       this.#isLoading = false;
       this.#render();
     });
-    this.#render();
   }
 
   async #ask(): Promise<void> {
@@ -80,9 +87,9 @@ export class SenderLine {
       const pubkey = await window.nostr!.getPublicKey();
       if (!/^[0-9a-f]{64}$/.test(pubkey)) throw new Error("no public key");
       // A Zap may have been signed meanwhile, which says more.
-      if (this.#pubkey) return;
+      if (known) return;
       const hadFocus = (this.#button.getRootNode() as ShadowRoot).activeElement === this.#button;
-      this.show(pubkey);
+      this.showExtension(pubkey);
       if (hadFocus) this.#name.focus();
     };
     const tooLate = new Promise<never>((_, reject) => setTimeout(reject, ANSWER_MS));

@@ -8,6 +8,18 @@
 
   color-scheme: light;
   accent-color: var(--ink);
+
+  /* The screens of the login */
+  --keytten-accent: var(--ink);
+  --keytten-on-accent: #fff;
+  --keytten-accent-text: var(--ink);
+  --keytten-surface: #fff;
+  --keytten-surface-raised: var(--field);
+  --keytten-text: var(--ink);
+  --keytten-text-soft: var(--soft);
+  --keytten-line: var(--line);
+  --keytten-danger: var(--bad);
+  --keytten-radius: 8px;
 }
 
 *,
@@ -97,6 +109,50 @@ nav {
     &:hover {
       text-decoration: underline;
     }
+  }
+}
+
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 4vw, 18px);
+}
+
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 4px clamp(8px, 3vw, 14px);
+  border: 1.5px solid #fff;
+  border-radius: 6px;
+  background: none;
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+
+  &:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+
+  &[aria-busy="true"] {
+    opacity: 0.6;
+    cursor: progress;
+  }
+
+  &.has-picture {
+    /* As high as the text button, so that the page stays where it is */
+    padding: 0.5px;
+    border-color: transparent;
+    border-radius: 50%;
+  }
+
+  & .avatar {
+    display: block;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #fff;
+    object-fit: cover;
   }
 }
 
