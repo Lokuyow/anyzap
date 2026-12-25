@@ -97,6 +97,9 @@ export class ZapDialog implements ZapDialogHandle {
       text,
       anonymous: options.anonymous ?? false,
       amountColors,
+      profiles,
+      relays: this.#relays,
+      signal,
       about: this.#describe(options.heading, about, recipient !== undefined),
       onSubmit: (request) => this.#requestZap(request),
     });
@@ -277,6 +280,7 @@ export class ZapDialog implements ZapDialogHandle {
         lnurl: provider.lnurl,
       });
       const request = anonymous ? signAnonymously(template) : await signWithExtension(template);
+      if (!anonymous) this.#send.showSender(request.pubkey);
       if (abandoned()) return;
       const bolt11 = await requestInvoice(provider, request, msats);
       if (abandoned()) return;
