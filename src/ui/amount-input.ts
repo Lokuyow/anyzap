@@ -59,6 +59,6 @@ export class AmountInput {
 
   #fit(): void {
     this.#copy.textContent = this.input.value;
-    this.element.classList.toggle("is-long", this.input.value.length > 9);
+    this.element.classList.toggle("is-long", this.input.value.length > 7);
   }
 }

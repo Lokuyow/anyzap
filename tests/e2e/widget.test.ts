@@ -428,6 +428,15 @@ test("shows the Zap as it will look while it is written, whatever the amount", a
   assert.deepEqual(await look(), { top: "rgb(194, 24, 91)", knob: "rgb(194, 24, 91)", isBig: true });
   assert.deepEqual(await chosen(), ["5000"]);
 
+  // The card grows with the comment, also when a larger amount makes that larger.
+  const comment = page.getByLabel("Comment (optional)");
+  const isCut = () => comment.evaluate((node) => node.scrollHeight > node.clientHeight + 1);
+  await amount.fill("100");
+  await comment.fill("Thanks a lot for writing all of this down. ".repeat(3).trim());
+  assert.equal(await isCut(), false);
+  await amount.fill("5000");
+  assert.equal(await isCut(), false);
+
   // The cursor stays behind the digit that was typed.
   await amount.evaluate((node: HTMLInputElement) => node.setSelectionRange(1, 1));
   await page.keyboard.type("12");

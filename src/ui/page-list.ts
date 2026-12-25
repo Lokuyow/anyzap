@@ -13,7 +13,7 @@ interface PageListOptions {
   onOpen(): void;
 }
 
-/** The newest Zaps as cards in the page, a few at first. It never grows by itself after that. */
+/** The newest Zaps as cards in the page, a few at first. More are added when somebody asks for them. */
 export class PageList implements ReceivedView {
   readonly #options: PageListOptions;
   readonly #cards = new Map<string, ZapCard>();

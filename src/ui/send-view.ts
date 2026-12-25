@@ -241,8 +241,10 @@ export class SendView {
     return !this.#canSign || this.#anonymous.checked;
   }
 
-  /** Makes the card as high as the comment. */
+  /** Makes the card as high as the comment, whose size goes by the amount. */
   #fitComment(): void {
+    // Nothing can be measured while another view is shown.
+    if (this.#comment.clientWidth === 0) return;
     this.#comment.style.height = "auto";
     this.#comment.style.height = `${this.#comment.scrollHeight}px`;
   }
@@ -251,6 +253,7 @@ export class SendView {
     const { sats } = this.#amount;
     this.#scale.show(sats);
     this.#card.className = ["card draft", ...amountClasses(sats, this.#options.amountColors)].join(" ");
+    this.#fitComment();
     const isUnconfirmed = !this.#consent.hidden && !this.#confirm.checked;
     this.#submit.disabled = this.#busy || !this.#provider || this.#isChecking || isUnconfirmed;
     this.#submit.classList.toggle("busy", this.#busy);
