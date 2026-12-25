@@ -9,6 +9,7 @@ import { avatar, setAvatar } from "./avatar.ts";
 export interface SenderLineOptions {
   text: Text;
   profiles: ProfileStore;
+  /** The relays that the page names, if it names any. They are asked for profiles too. */
   relays: string[];
   signal: AbortSignal;
 }

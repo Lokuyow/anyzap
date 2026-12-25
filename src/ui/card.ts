@@ -12,6 +12,7 @@ import { arrowTurn } from "./icons.ts";
 
 export interface CardContext {
   profiles: ProfileStore;
+  /** The relays that the page names, if it names any. They are asked for profiles too. */
   relays: string[];
   /** Only given for a person: shows which post each Zap was for. */
   references?: ReferenceLoader;

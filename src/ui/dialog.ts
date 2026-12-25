@@ -86,7 +86,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#list = new ListView({
       feed: this.#feed,
       profiles,
-      relays: this.#relays,
+      relays: configured,
       references,
       checkNames: true,
       amountColors,
@@ -99,7 +99,7 @@ export class ZapDialog implements ZapDialogHandle {
       anonymous: options.anonymous ?? false,
       amountColors,
       profiles,
-      relays: this.#relays,
+      relays: configured,
       signal,
       about: this.#describe(options.heading, about, recipient !== undefined),
       onSubmit: (request) => this.#requestZap(request),
@@ -116,7 +116,7 @@ export class ZapDialog implements ZapDialogHandle {
       profiles,
       target,
       pubkey: recipient,
-      relays: this.#relays,
+      relays: configured,
       force: true,
       signal,
       listener: {

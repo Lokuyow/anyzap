@@ -1,5 +1,4 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { DEFAULT_RELAYS } from "../config.ts";
 import { h } from "../dom.ts";
 import { ZapError } from "../lnurl.ts";
 import type { Profile } from "../profiles.ts";
@@ -75,7 +74,7 @@ export class PersonCard {
       profiles,
       target: resolveTarget(id, pubkey),
       pubkey,
-      relays: relays.length > 0 ? relays : DEFAULT_RELAYS,
+      relays,
       force: true,
       signal,
       listener: {

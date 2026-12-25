@@ -88,9 +88,10 @@ class Widget {
   readonly #text: Text;
   readonly #abort = new AbortController();
   readonly #view: ReceivedView | undefined;
+  /** Where to look for Zaps and posts. */
   readonly #relays: string[];
-  /** The page names the relays, so no others are used. */
-  readonly #hasOwnRelays: boolean;
+  /** The relays that the page names, if it names any. Then no others are used for Zaps. */
+  readonly #ownRelays: string[];
   #references: ReferenceLoader | undefined;
   #feed: ZapFeed | undefined;
   readonly #receipts: ZapReceipt[] = [];
@@ -111,9 +112,8 @@ class Widget {
     this.#options = options;
     this.#language = pickLanguage(options.lang);
     const text = (this.#text = textFor(this.#language));
-    const configured = cleanRelays(options.relays ?? []);
-    this.#hasOwnRelays = configured.length > 0;
-    this.#relays = this.#hasOwnRelays ? configured : DEFAULT_RELAYS;
+    this.#ownRelays = cleanRelays(options.relays ?? []);
+    this.#relays = this.#ownRelays.length > 0 ? this.#ownRelays : DEFAULT_RELAYS;
 
     const show = host.getAttribute("show");
     const isRow = show === "row";
@@ -173,7 +173,7 @@ class Widget {
     }
     return {
       profiles,
-      relays: this.#relays,
+      relays: this.#ownRelays,
       references: this.#references,
       checkNames: false,
       amountColors: this.#options.amountColors ?? true,
@@ -212,7 +212,7 @@ class Widget {
       profiles,
       target,
       pubkey: recipient,
-      relays: this.#relays,
+      relays: this.#ownRelays,
       force: false,
       signal,
       listener: {
@@ -220,7 +220,7 @@ class Widget {
           if (provider) this.#setPayee({ pubkey, signer: provider.nostrPubkey });
         },
         onRelayList: (list) => {
-          if (this.#hasOwnRelays) return;
+          if (this.#ownRelays.length > 0) return;
           this.#references?.addRelays(writeRelays(list));
           if (!feed.addRelays(readRelays(list))) return;
           if (this.#state === "loading") this.#hasMoreRelays = true;

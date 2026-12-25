@@ -151,9 +151,10 @@ export class ProfileStore {
 
   /**
    * Looks the profile up. Resolves once every relay asked has answered or timed out, so
-   * `get` then returns the newest version that any of them holds.
+   * `get` then returns the newest version that any of them holds. `relays` are asked next to
+   * the usual ones for profiles.
    */
-  load(pubkey: string, relays: string[], { force = false } = {}): Promise<void> {
+  load(pubkey: string, relays: string[] = [], { force = false } = {}): Promise<void> {
     const loading = this.#loading.get(pubkey);
     if (loading) return loading;
     if (!force && Date.now() - (this.#loadedAt.get(pubkey) ?? -Infinity) < FRESH_MS) return Promise.resolve();

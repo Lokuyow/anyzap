@@ -8,12 +8,13 @@ export const DEFAULT_RELAYS = [
   "wss://relay.ditto.pub",
 ];
 
-/** Relays that are always asked for profiles (kind 0) and relay lists (kind 10002). */
+/** Relays that are always asked for profiles (kind 0) and relay lists (kind 10002). Those above aren't. */
 export const PROFILE_RELAYS = [
-  "wss://purplepag.es",
   "wss://directory.yabu.me",
-  "wss://relay.ditto.pub",
-  "wss://relay.damus.io",
+  "wss://purplepag.es",
+  "wss://indexer.coracle.social",
+  "wss://user.kindpag.es",
+  "wss://profiles.nostr1.com",
 ];
 
 /** How many receipts one page asks for. */

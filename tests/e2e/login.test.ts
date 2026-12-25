@@ -134,6 +134,9 @@ test("signs with the account that is logged in, which the form shows from the st
   await page.getByRole("textbox", { name: "対象のIDかURL" }).waitFor();
   await page.getByRole("button", { name: "自分の公開鍵を入れる", exact: true }).first().click();
   assert.equal(await page.getByRole("textbox", { name: "対象のIDかURL" }).inputValue(), npubEncode(bob.pubkey));
+  // The usual relays have the Zaps, but nobody asks them who somebody is.
+  assert.ok(w.asked.some(({ relay }) => relay === "wss://relay.damus.io"));
+  assert.deepEqual(w.askedForProfiles, ["wss://purplepag.es"]);
   await shoot(page, "44-logged-in-setup");
 
   // The screens follow the language, and the login stays.
