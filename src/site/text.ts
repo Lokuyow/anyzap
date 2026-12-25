@@ -10,8 +10,8 @@ const ja = {
   what: "1. 何へのZapを受け取りますか？",
   whatHint: "アカウント、投稿、記事、Webページ、リレーのどれでも、IDかURLをそのまま貼ってください。",
   whatLabel: "対象のIDかURL",
-  mine: "自分のアカウントを使う",
-  noKey: "拡張機能からアカウントを読めませんでした。",
+  mine: "拡張機能から自分の公開鍵を入れる",
+  noKey: "拡張機能から公開鍵を読めませんでした。",
   recognized: {
     profile: "Nostrのアカウントです。",
     event: "Nostrの投稿です。",
@@ -100,8 +100,8 @@ const en: SiteText = {
   what: "1. What should people zap?",
   whatHint: "An account, a post, an article, a web page or a relay. Paste its ID or address as it is.",
   whatLabel: "ID or address of the target",
-  mine: "Use my account",
-  noKey: "Couldn't read your account from the extension.",
+  mine: "Fill in my npub from the extension",
+  noKey: "Couldn't read your public key from the extension.",
   recognized: {
     profile: "This is a Nostr account.",
     event: "This is a Nostr post.",

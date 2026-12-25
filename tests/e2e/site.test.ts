@@ -205,7 +205,7 @@ test("takes the account from the extension, on a phone", async () => {
   await page.evaluate(() => {
     window.nostr = { getPublicKey: () => (window as any).aliceKey(), signEvent: () => Promise.reject(new Error()) };
   });
-  await page.getByRole("button", { name: "自分のアカウントを使う" }).first().click();
+  await page.getByRole("button", { name: "拡張機能から自分の公開鍵を入れる" }).first().click();
   await page.getByText("Zapを受け取れます。").waitFor();
   await page.locator(".stage").scrollIntoViewIfNeeded();
   await page.locator(".stage .chip").nth(2).waitFor();
