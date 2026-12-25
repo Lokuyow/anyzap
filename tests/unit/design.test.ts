@@ -7,15 +7,15 @@ import { positionOf } from "../../src/ui/amount-scale.ts";
 
 const css = await readFile(new URL("../../src/styles/common.css", import.meta.url), "utf8");
 
-/** The colors of nostr-zap-view, which are those of YouTube's Super Chats: from how many sats, top row, comment row. */
-const COLORS: Array<[number, string, string]> = [
-  [100, "#1565c0", "#1e88e5"],
-  [200, "#00b8d4", "#00e5ff"],
-  [500, "#00bfa5", "#1de9b6"],
-  [1000, "#ffb300", "#ffca28"],
-  [2000, "#e65100", "#f57c00"],
-  [5000, "#c2185b", "#e91e63"],
-  [10000, "#d00000", "#e62117"],
+/** The colors of nostr-zap-view, which are those of YouTube's Super Chats: from how many sats, top row, comment row, text. */
+const COLORS: Array<[number, string, string, string]> = [
+  [100, "#1565c0", "#1e88e5", "#fff"],
+  [200, "#00b8d4", "#00e5ff", "#000"],
+  [500, "#00bfa5", "#1de9b6", "#000"],
+  [1000, "#ffb300", "#ffca28", "#000"],
+  [2000, "#e65100", "#f57c00", "#fff"],
+  [5000, "#c2185b", "#e91e63", "#fff"],
+  [10000, "#d00000", "#e62117", "#fff"],
 ];
 
 function colorsOf(className: string): Record<string, string> {
@@ -25,17 +25,19 @@ function colorsOf(className: string): Record<string, string> {
 
 test("keeps the colors by amount exactly as they were in nostr-zap-view", () => {
   assert.deepEqual(AMOUNT_CLASSES.map(([minimum]) => minimum).reverse(), COLORS.map(([minimum]) => minimum));
-  for (const [sats, top, comment] of COLORS) {
+  for (const [sats, top, comment, text] of COLORS) {
     const [name] = amountClasses(sats, true);
     assert.equal(amountClasses(sats - 1, true).includes(name!), false, `${sats - 1}`);
-    const { top: actualTop, body } = colorsOf(name!);
-    assert.deepEqual([actualTop, body], [top, comment], `${sats}`);
+    assert.deepEqual(colorsOf(name!), { top, body: comment, "on-top": text, "on-body": text }, `${sats}`);
   }
   assert.deepEqual(amountClasses(99, true), []);
   assert.deepEqual(amountClasses(10_000, false), ["big"]);
 });
 
-test("text can be read on every one of those colors", () => {
+/** Black would have more contrast on these, but the maintainer finds white easier to read there, as in nostr-zap-view. */
+const WHITE_BY_CHOICE = [100, 2000];
+
+test("text can be read on those colors", () => {
   const luminance = (hex: string) => {
     const digits = hex.length === 4 ? [...hex.slice(1)].map((digit) => digit + digit).join("") : hex.slice(1);
     const [r, g, b] = [0, 2, 4]
@@ -48,6 +50,7 @@ test("text can be read on every one of those colors", () => {
     return (light + 0.05) / (dark + 0.05);
   };
   for (const [sats] of COLORS) {
+    if (WHITE_BY_CHOICE.includes(sats)) continue;
     const [name, big] = amountClasses(sats, true);
     const colors = colorsOf(name!);
     assert.ok(contrast(colors.top!, colors["on-top"]!) >= 4.5, `${sats}: top row`);

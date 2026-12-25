@@ -332,15 +332,15 @@ time,
 }
 
 /*
- * The colors by amount. These are those of nostr-zap-view and must stay as they are. If something
- * is hard to read on one of them, change the text and not the color.
+ * The colors by amount, with white or black text on them. All of these are those of nostr-zap-view
+ * and must stay as they are.
  */
 
 .zap-amount-100 {
   --top: #1565c0;
   --body: #1e88e5;
   --on-top: #fff;
-  --on-body: #000;
+  --on-body: #fff;
 }
 
 .zap-amount-200 {
@@ -367,8 +367,8 @@ time,
 .zap-amount-2k {
   --top: #e65100;
   --body: #f57c00;
-  --on-top: #000;
-  --on-body: #000;
+  --on-top: #fff;
+  --on-body: #fff;
 }
 
 .zap-amount-5k {
