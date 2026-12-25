@@ -87,11 +87,25 @@
   overflow-wrap: anywhere;
 }
 
-.empty .waiting-bolt {
-  /* Somebody may be reading next to it, so it rests after a while. */
-  --loops: 3;
+.empty {
+  & .waiting-bolt {
+    /* Somebody may be reading next to it, so it rests after a while. */
+    --loops: 3;
+    /* What --plain gives on a white page, and on a dark one. */
+    --eye: #ebecee;
 
-  width: 103px;
+    width: 42px;
+  }
+
+  & .invitation {
+    font-size: 14px;
+    font-weight: 400;
+    opacity: 0.75;
+  }
+}
+
+.dark .waiting-bolt {
+  --eye: #2b2c30;
 }
 
 .list-foot {

@@ -4,7 +4,7 @@ import type { ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
 import { chevronDown } from "./icons.ts";
 import type { Received, ReceivedView } from "./received.ts";
-import { waitingBolt } from "./waiting-bolt.ts";
+import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
 interface PageListOptions {
   card: CardContext;
@@ -76,7 +76,7 @@ export class PageList implements ReceivedView {
     } else if (this.#box.className !== "empty") {
       // It stays as it is on the next update, so that the bolt doesn't start over.
       this.#box.className = "empty";
-      this.#box.replaceChildren(waitingBolt(), h("div", {}, ...text.empty.map((line) => h("div", {}, line))));
+      this.#box.replaceChildren(waitingBolt(), h("div", {}, ...emptyLines(text)));
     }
     this.#problem.hidden = !isBroken || shown.length === 0;
     this.#problem.textContent = this.#problem.hidden ? "" : problem;

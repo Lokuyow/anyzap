@@ -239,13 +239,20 @@ header {
 
   &.empty {
     gap: 2px;
-    font-size: 18px;
-    font-weight: 900;
+    font-weight: 700;
   }
 
   & .waiting-bolt {
-    width: 180px;
-    margin-bottom: 20px;
+    --eye: var(--paper);
+
+    width: 56px;
+    margin-bottom: 16px;
+  }
+
+  & .invitation {
+    color: var(--soft);
+    font-size: 14px;
+    font-weight: 400;
   }
 }
 

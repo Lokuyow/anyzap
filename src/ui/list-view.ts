@@ -3,7 +3,7 @@ import type { ZapFeed } from "../feed.ts";
 import { explain } from "../text.ts";
 import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
-import { waitingBolt } from "./waiting-bolt.ts";
+import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
 export interface ListViewOptions extends CardContext {
   feed: ZapFeed;
@@ -117,7 +117,7 @@ export class ListView {
       loading: [h("div", { class: "loading-spinner", role: "img", label: text.loading })],
       nothing: [],
       failed: [h("div", { role: "alert" }, this.#failure)],
-      empty: [waitingBolt(), ...text.empty.map((line) => h("div", {}, line))],
+      empty: [waitingBolt(), ...emptyLines(text)],
       unreachable: [
         h("div", { role: "alert" }, text.unreachable),
         h("button", { type: "button", class: "secondary-button", onclick: () => void this.#loadMore() }, text.retry),
