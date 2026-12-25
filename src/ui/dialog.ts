@@ -12,6 +12,7 @@ import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
 import commonStyles from "../styles/common.css";
 import styles from "../styles/dialog.css";
+import boltStyles from "../styles/waiting-bolt.css";
 import { themeOf } from "../theme.ts";
 import { explain, pickLanguage, textFor, type Text } from "../text.ts";
 import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
@@ -194,7 +195,7 @@ export class ZapDialog implements ZapDialogHandle {
       ...Object.values(this.#views),
     );
     dialog.setAttribute("aria-labelledby", "title");
-    this.#host.attachShadow({ mode: "open" }).append(h("style", {}, commonStyles + styles), dialog);
+    this.#host.attachShadow({ mode: "open" }).append(h("style", {}, commonStyles + boltStyles + styles), dialog);
 
     const { signal } = this.#abort;
     closeButton.addEventListener("click", () => this.close());

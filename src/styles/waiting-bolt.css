@@ -1,0 +1,58 @@
+/* The small bolt where no Zap has arrived yet. --eye is the color behind it. */
+
+.waiting-bolt {
+  display: block;
+  flex-shrink: 0;
+
+  & path {
+    fill: currentColor;
+    stroke: currentColor;
+    stroke-linejoin: round;
+    stroke-width: 6;
+  }
+
+  & .eyes {
+    fill: var(--eye);
+    transform-origin: 33.5px 33px;
+    animation: blink 6s ease-in-out var(--loops, infinite);
+  }
+
+  & .look-around {
+    animation: look-around 6s ease-in-out var(--loops, infinite);
+  }
+}
+
+@keyframes blink {
+  0%,
+  44%,
+  48%,
+  90%,
+  94%,
+  100% {
+    transform: none;
+  }
+
+  46%,
+  92% {
+    transform: scaleY(0.18);
+  }
+}
+
+@keyframes look-around {
+  0%,
+  18%,
+  72%,
+  100% {
+    transform: none;
+  }
+
+  26%,
+  42% {
+    transform: translateX(-3px);
+  }
+
+  52%,
+  66% {
+    transform: translateX(3px);
+  }
+}

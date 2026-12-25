@@ -54,6 +54,7 @@
 
 /* As high as two cards, so that the page doesn't move if there is nothing to show after all. */
 .waiting,
+.message,
 .empty {
   height: 110px;
 }
@@ -69,12 +70,13 @@
   }
 }
 
+.message,
 .empty {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 8px 20px;
   height: auto;
   min-height: 110px;
   padding: 12px 16px;
@@ -83,6 +85,27 @@
   font-weight: 700;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.empty {
+  & .waiting-bolt {
+    /* Somebody may be reading next to it, so it rests after a while. */
+    --loops: 3;
+    /* What --plain gives on a white page, and on a dark one. */
+    --eye: #ebecee;
+
+    width: 42px;
+  }
+
+  & .invitation {
+    font-size: 14px;
+    font-weight: 400;
+    opacity: 0.75;
+  }
+}
+
+.dark .waiting-bolt {
+  --eye: #2b2c30;
 }
 
 .list-foot {
