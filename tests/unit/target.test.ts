@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { naddrEncode, noteEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { DEFAULT_WALLET, WALLETS } from "../../src/config.ts";
 import {
   canonicalRelay,
   canonicalUrl,
@@ -135,4 +136,10 @@ test("reads them in browsers from before URL.canParse, which the build targets i
   } finally {
     URL.canParse = canParse;
   }
+});
+
+test("makes wallet links that a browser passes on unchanged", () => {
+  // In "aqua://lightning:lnbc...", for example, browsers take the invoice for a port, and the link does nothing.
+  const invoice = "lnbc10u1pwjqwkkpp5vlc3tttdzhpk9f";
+  for (const [name, prefix] of [["", DEFAULT_WALLET], ...WALLETS]) assert.equal(new URL(prefix! + invoice).href, prefix! + invoice, name);
 });

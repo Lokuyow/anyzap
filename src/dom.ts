@@ -64,14 +64,24 @@ export function httpUrl(value: string | undefined): string | undefined {
   }
 }
 
+/** How bright a color of red, green and blue from 0 to 1 is, from 0 for black to 1 for white (WCAG's relative luminance). */
+export function luminanceOf(color: number[]): number {
+  const [red = 0, green = 0, blue = 0] = color.map((value) =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** On a color this bright, black and white text have the same contrast. */
+const EQUAL_CONTRAST = 0.179;
+
 /** Gives the main button a color of the page's own, with a readable text color on it. */
 export function setButtonColor(element: HTMLElement, color: string | undefined): void {
   const hex = color?.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1];
   if (!hex) return;
   const digits = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
-  const [r, g, b] = [0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16)) as [number, number, number];
-  const isDark = (r * 299 + g * 587 + b * 114) / 1000 < 128;
+  const luminance = luminanceOf([0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16) / 255));
   element.style.setProperty("--button", `#${digits}`);
-  element.style.setProperty("--on-button", isDark ? "#fff" : "#000");
+  element.style.setProperty("--on-button", luminance > EQUAL_CONTRAST ? "#000" : "#fff");
   element.style.setProperty("--bolt", "currentColor");
 }

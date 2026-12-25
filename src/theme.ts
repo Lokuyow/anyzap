@@ -1,4 +1,4 @@
-import { h } from "./dom.ts";
+import { h, luminanceOf } from "./dom.ts";
 
 export type Theme = "light" | "dark";
 
@@ -6,7 +6,7 @@ export type Theme = "light" | "dark";
 const DARK_TEXT = 0.18;
 const LIGHT_TEXT = 0.4;
 
-/** How bright a color is, from 0 for black to 1 for white (the relative luminance of WCAG), and how opaque. */
+/** How bright a color is, from 0 for black to 1 for white, and how opaque. */
 function measure(color: string): { luminance: number; alpha: number } {
   if (!color.startsWith("rgb")) {
     // The browser itself turns oklch(), lab() and the like into "color(srgb r g b)".
@@ -18,10 +18,7 @@ function measure(color: string): { luminance: number; alpha: number } {
   }
   const scale = color.startsWith("rgb") ? 255 : 1;
   const [r = 0, g = 0, b = 0, alpha = 1] = (color.match(/[\d.]+(?:e-?\d+)?/gi) ?? []).map(Number);
-  const [red, green, blue] = [r, g, b]
-    .map((value) => value / scale)
-    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)) as [number, number, number];
-  return { luminance: 0.2126 * red + 0.7152 * green + 0.0722 * blue, alpha };
+  return { luminance: luminanceOf([r, g, b].map((value) => value / scale)), alpha };
 }
 
 /** How bright the page is behind an element, unless a picture is there or no color is set. */

@@ -145,6 +145,114 @@ test("signs with the extension, and pays with WebLN", async () => {
   await page.locator(".just-arrived").getByText("Bob").waitFor();
 });
 
+/** A browser wallet that, like Alby, also pays when a "lightning:" link is clicked, and shows an alert if that fails. */
+function linkPayingWallet(): void {
+  const state = { asked: [] as string[], answer: (_isPaid: boolean): void => {} };
+  const webln = {
+    enable: async () => {},
+    sendPayment: (invoice: string) => {
+      state.asked.push(invoice);
+      return new Promise((resolve, reject) => {
+        state.answer = (isPaid) => (isPaid ? resolve({}) : reject(new Error("refused")));
+      });
+    },
+  };
+  const start = () => {
+    window.webln = webln;
+    window.addEventListener(
+      "click",
+      (event) => {
+        const link = (event.composedPath()[0] as Element).closest?.('[href^="lightning:" i]');
+        if (!link) return;
+        event.preventDefault();
+        webln.sendPayment(link.getAttribute("href")!.slice("lightning:".length)).catch((error) => alert(`Error: ${error.message}`));
+      },
+      { capture: true },
+    );
+  };
+  Object.assign(window, { wallet: state, startWallet: start });
+}
+
+const asked = (page: Page) => page.evaluate(() => (window as any).wallet.asked as string[]);
+const answer = (page: Page, isPaid: boolean) => page.evaluate((value) => (window as any).wallet.answer(value), isPaid);
+
+async function openInvoice(page: Page): Promise<void> {
+  await page.click("#open");
+  await page.locator(".footer .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByText("Waiting for the payment...").waitFor();
+}
+
+test("asks a browser wallet that also pays links only once per invoice, and again after a refusal", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton);
+  const alerts: string[] = [];
+  page.on("dialog", (dialog) => {
+    alerts.push(dialog.message());
+    void dialog.accept();
+  });
+  await page.evaluate(linkPayingWallet);
+  await page.evaluate(() => (window as any).startWallet());
+  await openInvoice(page);
+  const { invoice } = w.orders[0]!;
+
+  const open = page.locator(".pay-row .zap-button:visible");
+  assert.equal(await open.textContent(), "Open wallet");
+  assert.ok(await open.isDisabled());
+  await open.click({ force: true });
+  await page.locator(".invoice-view .qr").click();
+  assert.deepEqual(await asked(page), [invoice]);
+  assert.equal(await page.getByRole("button", { name: "Pay with the browser wallet" }).count(), 0);
+  await shoot(page, "3-invoice-browser-wallet");
+
+  await answer(page, false);
+  await page.getByText("The browser wallet didn't pay.").waitFor();
+  await open.dblclick();
+  assert.deepEqual(await asked(page), [invoice, invoice]);
+  await page.getByText("Waiting for the payment...").waitFor();
+
+  // Another wallet keeps its link, with the browser wallet as a button of its own.
+  await page.getByLabel("Lightning wallet").selectOption({ label: "BlueWallet" });
+  assert.equal(await open.getAttribute("href"), `bluewallet:lightning:${invoice}`);
+  assert.ok(await page.getByRole("button", { name: "Pay with the browser wallet" }).isDisabled());
+  await answer(page, false);
+  await page.getByRole("button", { name: "Pay with the browser wallet" }).click();
+  assert.deepEqual(await asked(page), [invoice, invoice, invoice]);
+
+  await answer(page, true);
+  await page.getByText("Payment sent.").waitFor();
+  assert.deepEqual(alerts, []);
+});
+
+for (const how of ["mouse", "keyboard"]) {
+  test(`asks a browser wallet that starts late only once per invoice (${how})`, async () => {
+    const w = world();
+    const page = await w.page(browser, listButton);
+    await page.evaluate(linkPayingWallet);
+    await openInvoice(page);
+    const { invoice } = w.orders[0]!;
+    assert.equal(await page.locator(".pay-row a").getAttribute("href"), `lightning:${invoice}`);
+    await page.evaluate(() => (window as any).startWallet());
+    assert.deepEqual(await asked(page), []);
+
+    if (how === "mouse") {
+      const box = (await page.locator(".pay-row .zap-button:visible").boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.mouse.dblclick(box.x + 20, box.y + 20);
+    } else {
+      await page.getByLabel("Lightning wallet").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+    }
+    assert.deepEqual(await asked(page), [invoice]);
+    await answer(page, true);
+    await page.getByText("Payment sent.").waitFor();
+  });
+}
+
 test("doesn't pay a Zap that the person backed out of", async () => {
   const w = world();
   w.relays[SLOW_PROFILES] = { events: [], delayMs: 1500 };

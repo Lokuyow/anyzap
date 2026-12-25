@@ -52,6 +52,7 @@ p {
 header,
 .setup,
 .share,
+.own-zaps,
 footer,
 noscript {
   --gap: max(20px, calc((100vw - 1140px) / 2));
@@ -128,7 +129,7 @@ h1 {
 
   @media (min-width: 860px) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    padding-right: 0;
+    column-gap: 44px;
   }
 }
 
@@ -138,10 +139,6 @@ h1 {
   align-content: start;
   gap: 38px;
   padding: 34px 0 40px;
-
-  @media (min-width: 860px) {
-    padding-right: 44px;
-  }
 }
 
 section {
@@ -450,37 +447,36 @@ legend {
   overflow-wrap: anywhere;
 }
 
-/* The preview, on a page that is dark or light. The widget goes by the color of the text. */
+/* The preview, in a frame of its own that stands for a dark or a light page. The widget goes by the color of the text. */
 
-.stage {
-  --stage-soft: #a9adb4;
-
-  margin: 0 calc(-1 * var(--gap));
-  padding: 30px var(--gap) 40px;
+.stage-page {
+  padding: 20px 16px;
+  border: 1px solid #0f0f0f;
+  border-radius: 10px;
   background: #1a1b1e;
   color: #f1f1f2;
 
   @media (min-width: 860px) {
-    margin: 0;
-    padding-left: 44px;
+    padding: 24px;
   }
 
   &.is-light {
-    --stage-soft: var(--soft);
-
-    background: #e9eaec;
+    border-color: #a9adb4;
+    background: #fff;
     color: #1b1c1e;
   }
+}
 
-  & .hint {
-    color: var(--stage-soft);
+.stage {
+  @media (min-width: 860px) {
+    padding: 34px 0 40px;
   }
 }
 
 .stage-inside {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: 14px;
 
   /* Stays in view while the questions next to it are answered. */
   @media (min-width: 860px) {
@@ -497,26 +493,25 @@ legend {
   gap: 8px 16px;
 
   & h2 {
-    color: var(--stage-soft);
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 19px;
   }
 }
 
 .pages {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 0 16px;
 
   & .choice {
     gap: 7px;
     min-height: 32px;
     font-size: 14px;
+    white-space: nowrap;
   }
 
   & input {
     width: 16px;
     height: 16px;
-    accent-color: currentColor;
   }
 }
 
@@ -525,11 +520,6 @@ legend {
 .results {
   grid-column: 1 / -1;
   padding: 34px 0 10px;
-
-  @media (min-width: 860px) {
-    margin-right: var(--gap);
-    border-top: none;
-  }
 
   & > .hint {
     padding: 24px;
@@ -621,6 +611,23 @@ pre {
   font-size: 14px;
 }
 
+/* The Zaps for anyzap itself */
+
+.own-zaps {
+  margin-top: 40px;
+
+  & section {
+    gap: 4px;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  & any-zap {
+    margin-top: 10px;
+  }
+}
+
 footer {
   display: grid;
   gap: 8px;
@@ -630,9 +637,4 @@ footer {
   border-top: 1px solid var(--line);
   color: var(--soft);
   font-size: 14px;
-
-  & any-zap {
-    margin-top: 8px;
-    color: var(--ink);
-  }
 }

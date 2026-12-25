@@ -88,20 +88,22 @@ export function amountClasses(sats: number, hasColor: boolean): string[] {
   return [...(color ? [color] : []), ...(sats >= BIG_AMOUNT ? ["big"] : [])];
 }
 
+/** Leaves the choice of the wallet to the visitor's device. */
 export const DEFAULT_WALLET = "lightning:";
 
-/** Links to particular wallets, taken from nostr-zap (MIT, Copyright (c) 2023 Sam Samskies). */
+/**
+ * What to put before an invoice to open it in one particular wallet, in alphabetical order. Only
+ * wallets whose own source code reads such a link:
+ * - smolcars/blixt-wallet: AndroidManifest.xml, Info.plist and src/state/DeeplinkManager.ts
+ * - BlueWallet/BlueWallet: class/deeplink-schema-match.ts and its test
+ * - muun/apollo: AndroidManifest.xml and OperationUriTest.kt; muun/falcon: Info.plist and AddressHelper.swift
+ * - ACINQ/phoenix: AndroidManifest.xml, SceneDelegate.swift and Parser.kt
+ * - ZeusLN/zeus: AndroidManifest.xml and utils/AddressUtils.ts
+ */
 export const WALLETS: ReadonlyArray<readonly [string, string]> = [
-  ["Strike", "strike:lightning:"],
-  ["Cash App", "https://cash.app/launch/lightning/"],
-  ["Muun", "muun:"],
-  ["Blue Wallet", "bluewallet:lightning:"],
-  ["Wallet of Satoshi", "walletofsatoshi:lightning:"],
-  ["Zebedee", "zebedee:lightning:"],
-  ["Zeus LN", "zeusln:lightning:"],
-  ["Phoenix", "phoenix://"],
-  ["Breez", "breez:"],
-  ["Bitcoin Beach", "bitcoinbeach://"],
   ["Blixt", "blixtwallet:lightning:"],
-  ["River", "river://"],
+  ["BlueWallet", "bluewallet:lightning:"],
+  ["Muun", "muun:"],
+  ["Phoenix", "phoenix:lightning:"],
+  ["ZEUS", "zeusln:"],
 ];

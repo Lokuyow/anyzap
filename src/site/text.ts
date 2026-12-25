@@ -91,9 +91,10 @@ const ja = {
   saveQr: "QRを画像で保存",
   linkLabel: "リンク",
 
-  based: "送る部分はSamSamskiesさんのnostr-zapをもとにしています。",
   by: "作った人:",
-  sponsor: "作者を応援する",
+  ownZaps: "anyzapに届いたZap",
+  ownZapsHint: "このウィジェットそのものへの応援です。",
+  zapUs: "anyzapにZapを送る",
 
   zapFor: "Zapの宛先",
   recipient: "受け取る人",
@@ -190,9 +191,10 @@ const en: SiteText = {
   saveQr: "Save the QR code",
   linkLabel: "Link",
 
-  based: "The sending part is based on nostr-zap by SamSamskies.",
   by: "Created by",
-  sponsor: "Support the author",
+  ownZaps: "Zaps for anyzap",
+  ownZapsHint: "They support the widget itself.",
+  zapUs: "Zap anyzap",
 
   zapFor: "Zap for",
   recipient: "Who receives it",

@@ -171,4 +171,4 @@ npm run test:e2e   # in a browser, with relays and a wallet inside the test
 
 ## Credits
 
-anyzap grew out of [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) by Lokuyow (MIT). The sending part is based on [nostr-zap](https://github.com/SamSamskies/nostr-zap) by Sam Samskies (MIT). How web pages are named follows [nostr-components](https://github.com/saiy2k/nostr-components) by saiy2k (MIT). [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) has the licenses of these and of the libraries inside.
+anyzap grew out of [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) by Lokuyow (MIT). How web pages are named follows [nostr-components](https://github.com/saiy2k/nostr-components) by saiy2k (MIT). [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) has the licenses of these and of the libraries inside.

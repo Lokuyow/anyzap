@@ -38,8 +38,7 @@ export class SetupPage {
   readonly #result: HTMLElement;
   readonly #language: Language;
   /** Stands for the page that the widget goes into, so that both looks can be seen. */
-  readonly #stage = h("div", { class: "stage" });
-  readonly #place = h("div", {});
+  readonly #place = h("div", { class: "stage-page" });
   readonly #previewHint: HTMLElement;
   readonly #scopeNote: HTMLElement;
   readonly #code = h("code");
@@ -172,9 +171,11 @@ export class SetupPage {
   #createStage(): HTMLElement {
     const { preview, lightPage, darkPage } = this.#text;
     const pages = choices("page", [[lightPage, false], [darkPage, true]], true, (isDark) => {
-      this.#stage.classList.toggle("is-light", !isDark);
+      this.#place.classList.toggle("is-light", !isDark);
     });
-    this.#stage.append(
+    return h(
+      "div",
+      { class: "stage" },
       h(
         "div",
         { class: "stage-inside" },
@@ -189,7 +190,6 @@ export class SetupPage {
         this.#scopeNote,
       ),
     );
-    return this.#stage;
   }
 
   #createResult(): HTMLElement {
