@@ -4,8 +4,8 @@ import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
-  headline: ["あなたのページに、", "Zapが届く場所を。"],
-  tagline: "選ぶだけで、貼るコードか、配れるリンクができます。ログインも、Nostrへの投稿も要りません。",
+  headline: ["何でもZapできる", "ボタンを作る。"],
+  tagline: "IDかURLを入れると、埋め込みコードとリンクができます。ログイン不要。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
 
@@ -107,8 +107,8 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
-  headline: ["A place for Zaps,", "on your own page."],
-  tagline: "Choose here, and get code for a site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
+  headline: ["Make anything", "zappable."],
+  tagline: "Enter an ID or URL to get embed code and a link. No login.",
   source: "View on GitHub",
   readme: "Documentation",
 

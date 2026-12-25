@@ -15,14 +15,14 @@ const NS = "http://www.w3.org/2000/svg";
 
 const EXAMPLES: Record<Language, ReadonlyArray<readonly [sats: number, comment: string]>> = {
   ja: [
-    [10000, "この記事のおかげで動きました。続きも楽しみにしています！"],
-    [1000, "コーヒー代にどうぞ"],
-    [21, "読みやすかったです"],
+    [10000, "めちゃくちゃ助かりました！"],
+    [1000, "いつも見てます、応援してます！"],
+    [21, "ナイス⚡"],
   ],
   en: [
-    [10000, "This got mine working at last. Looking forward to the next part!"],
-    [1000, "Have a coffee on me"],
-    [21, "Easy to follow"],
+    [10000, "This helped so much!"],
+    [1000, "Love your work, keep it up!"],
+    [21, "Nice ⚡"],
   ],
 };
 
