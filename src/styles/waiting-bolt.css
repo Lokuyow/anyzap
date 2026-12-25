@@ -1,18 +1,19 @@
-/* The small bolt where no Zap has arrived yet. Its colors go with light and with dark. */
+/* The small bolt where no Zap has arrived yet. It has the red and the white of the icon,
+ * which go with light and with dark. */
 
 .waiting-bolt {
   display: block;
   flex-shrink: 0;
 
   & .body {
-    fill: #ffb300;
-    stroke: #ffb300;
+    fill: #e62117;
+    stroke: #e62117;
     stroke-linejoin: round;
     stroke-width: 11;
   }
 
   & .face {
-    fill: #3d2b00;
+    fill: #fff;
     animation: look-around 6s ease-in-out var(--loops, infinite);
   }
 
@@ -23,7 +24,7 @@
 
   & .mouth {
     fill: none;
-    stroke: #3d2b00;
+    stroke: #fff;
     stroke-linecap: round;
     stroke-width: 1.6;
   }
