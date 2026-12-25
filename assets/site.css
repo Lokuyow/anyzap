@@ -120,9 +120,6 @@ h1 {
   font-weight: 900;
 
   & a {
-    display: flex;
-    align-items: center;
-    gap: 9px;
     text-decoration: none;
   }
 }

@@ -1,13 +1,12 @@
-/* The small bolt where no Zap has arrived yet. It has the red and the white of the icon,
- * which go with light and with dark. */
+/* The small bolt where no Zap has arrived yet. Its gray stands out from light and from dark. */
 
 .waiting-bolt {
   display: block;
   flex-shrink: 0;
 
   & .body {
-    fill: #e62117;
-    stroke: #e62117;
+    fill: #7f828a;
+    stroke: #7f828a;
     stroke-linejoin: round;
     stroke-width: 11;
   }

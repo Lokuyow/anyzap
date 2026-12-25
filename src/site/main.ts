@@ -33,13 +33,11 @@ function show(language: Language): void {
     page = setup.element;
   }
 
-  // The name next to it says the same.
-  const icon = h("img", { src: new URL("assets/icon.svg", home).href, alt: "", width: 26, height: 26 });
   const bar = h(
     "nav",
     {},
     // The other page has a heading of its own.
-    h(isShare ? "h1" : "span", { class: "brand" }, h("a", { href: home.href }, icon, "anyzap")),
+    h(isShare ? "h1" : "span", { class: "brand" }, h("a", { href: home.href }, "anyzap")),
     h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
   );
   const hero = isShare
