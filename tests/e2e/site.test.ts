@@ -346,7 +346,7 @@ for (const [kind, name] of [["unbroken", "寿".repeat(3000)], ["spaced", "Very l
   });
 }
 
-test("a shared link opens the form, names the real recipient, and shows the Zap when it arrives", async () => {
+test("a shared link opens the form only on a press, names the real recipient, and shows the Zap when it arrives", async () => {
   const w = world();
   const made = await setup(w);
   await target(made).fill(noteEncode(post.id));
@@ -354,6 +354,11 @@ test("a shared link opens the form, names the real recipient, and shows the Zap 
   const hash = new URL(await link(made)).hash;
 
   const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale: "ja-JP", mobile: true });
+  await page.locator(".share").getByText("alice@good.wallet.test").waitFor();
+  await page.locator(".share .empty").waitFor();
+  assert.equal(await page.locator("dialog").count(), 0);
+  await shoot(page, "24-share-start", false);
+  await page.locator(".share .zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
   await page.getByRole("button", { name: "21 satsを送る" }).click();
@@ -375,7 +380,6 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   const w = world();
   const hash = `#target=https://redcross.test/donate&to=${npub}&title=Red%20Cross&label=Red%20Cross&name=Red%20Cross`;
   const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale: "ja-JP" });
-  // The person reads who receives the Zap before the form opens.
   await page.getByText("リンクを作った人が決めています").waitFor();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
@@ -389,10 +393,30 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   assert.equal(await page.locator(".share .person-name").innerText(), "Alice");
   await shoot(page, "25-share-chosen");
 
-  // Another link in the same tab replaces the page.
+  // Another link in the same tab replaces the page, and the form for the previous one.
+  await page.locator(".zap-button").click();
+  await page.locator("dialog").waitFor();
   await page.evaluate(() => (location.hash = "#target=https://redcross.test"));
   await page.getByText("このリンクは正しくない").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
+});
+
+test("a shared link shows the target, the recipient and the button on a phone without scrolling", async () => {
+  const w = world();
+  const long = { name: "寿".repeat(3000), lud16: `${"a".repeat(300)}@good.wallet.test` };
+  w.relays["wss://purplepag.es"]!.events.push(profileEvent(bob, long, now() + 1));
+  w.documents["https://relay.test/"] = { pubkey: carol.pubkey };
+  const links = [`https://example.com/${"long-".repeat(80)}`, "wss://relay.test"].map((id) => `#target=${id}&to=${npubEncode(bob.pubkey)}`);
+  for (const locale of ["ja-JP", "en-US"]) {
+    for (const [i, hash] of links.entries()) {
+      const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale, mobile: true });
+      await page.locator(".share .status.good").waitFor();
+      await page.locator(".share > .note").waitFor();
+      const box = (await page.locator(".share .zap-button").boundingBox())!;
+      assert.ok(box.y + box.height <= 667, `${locale} ${hash.slice(0, 30)}: ${box.y + box.height}`);
+      await shoot(page, `31-share-long-${locale}-${i}`, false);
+    }
+  }
 });
 
 test("a shared link says when a relay names another administrator, and nothing when it names the recipient", async () => {
@@ -421,6 +445,7 @@ test("a shared link can't claim to be the author of a post that isn't found", as
   w.relays["wss://purplepag.es"]!.events.push(profileEvent(carol, { name: "Alice", lud16: "carol@good.wallet.test" }));
   const target = neventEncode({ id: "ab".repeat(32), author: carol.pubkey });
   const page = await w.page(browser, "", { path: `anyzap/zap/#target=${target}&relays=wss://empty.test`, locale: "ja-JP" });
+  await page.locator(".share .zap-button").click();
   await page.locator("dialog .error").getByText("Zapする投稿がリレーに見つかりませんでした").waitFor();
   assert.equal(await page.getByText("carol@good.wallet.test").count(), 0);
   assert.ok(await page.locator(".send-view .zap-button").isDisabled());

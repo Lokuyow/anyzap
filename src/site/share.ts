@@ -6,7 +6,6 @@ import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
 import { describeTarget, parseTarget } from "../target.ts";
 import { textFor, type Language } from "../text.ts";
-import type { ZapDialogHandle } from "../options.ts";
 import { recipientNote } from "../ui/dialog.ts";
 import { PersonCard } from "./person.ts";
 import { fromLink, toAttributes, type Settings } from "./settings.ts";
@@ -14,8 +13,6 @@ import { siteText } from "./text.ts";
 
 export interface SharePage {
   element: HTMLElement;
-  /** Call this when the element is on the page. */
-  start(): void;
   close(): void;
 }
 
@@ -29,7 +26,7 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
   const makeYours = h("p", { class: "make-yours" }, h("a", { href: home.href }, text.makeYours));
   if (!settings) {
     const element = h("section", { class: "share" }, h("p", { role: "alert" }, text.badLink), makeYours);
-    return { element, start() {}, close() {} };
+    return { element, close() {} };
   }
 
   const { id, npub, relays } = settings;
@@ -54,7 +51,6 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
   for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
   widget.setAttribute("lang", language);
 
-  let dialog: ZapDialogHandle | undefined;
   return {
     element: h(
       "section",
@@ -67,14 +63,9 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
       widget,
       makeYours,
     ),
-    start() {
-      // If the link itself chose the recipient, let the person read that first.
-      if (!npub) dialog = widget.open("send");
-    },
     close() {
       recipientNote.isShownByPage = false;
       abort.abort();
-      dialog?.close();
     },
   };
 }
