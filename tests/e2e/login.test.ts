@@ -6,6 +6,7 @@ import type { Browser, Page, Route } from "playwright";
 import type { NostrEvent } from "../../src/types.ts";
 import { person, profileEvent, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
+import { NosskeyApp } from "./nosskey.ts";
 import { SignerApp } from "./signer.ts";
 
 const alice = person();
@@ -100,8 +101,8 @@ test("needs no login, and loads and asks nothing until its button is pressed", a
   await page.locator(".close-button").click();
   await loginButton(page).click();
   await page.locator('[data-method="nip07"]').waitFor();
-  // Neither secret keys nor new accounts, since other pages of the same host can read what is saved.
-  assert.deepEqual(await page.locator("[data-method]").evaluateAll((all) => all.map((node) => (node as HTMLElement).dataset.method)), ["nip07", "nip46"]);
+  // Neither typed secret keys nor new accounts, since other pages of the same host can read what is saved.
+  assert.deepEqual(await page.locator("[data-method]").evaluateAll((all) => all.map((node) => (node as HTMLElement).dataset.method)), ["nip07", "nosskey", "nip46"]);
   assert.equal(await page.getByText("アカウントを新しく作る").count(), 0);
   assert.deepEqual(await page.evaluate(() => (window as any).asked), []);
   await shoot(page, "41-login-open");
@@ -204,6 +205,73 @@ test("signs with a signer app on the phone, and keeps the form while that app is
 
   await page.reload();
   await page.getByRole("button", { name: "アカウント: Bob" }).waitFor();
+});
+
+test("signs with Nosskey, which asks above the form each time, and keeps the form when it is refused", async () => {
+  for (const mobile of [false, true]) {
+    const w = world();
+    const { page } = await open(w, "blank", { mobile });
+    const nosskey = await NosskeyApp.on(page, bob);
+    await page.goto(`https://site.test/${share}`);
+    await loginButton(page).click();
+    await page.locator('[data-method="nosskey"]').click();
+    await nosskey.approve();
+    await page.getByRole("button", { name: "アカウント: Bob" }).waitFor();
+    await zap(page).click();
+    await sender(page).getByText("Bob").waitFor();
+    await address(page).waitFor();
+    await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+    await page.getByLabel("コメント").fill("いい記事だった");
+
+    const close = page.getByRole("button", { name: "Nosskey の確認をやめる" });
+    const refusals = [() => nosskey.decline(), () => close.click(), () => page.keyboard.press("Escape")];
+    for (const refuse of refusals) {
+      await send(page).click();
+      await nosskey.frame.getByRole("button", { name: "Approve" }).waitFor();
+      assert.equal(await send(page).innerText(), "Nosskeyで許可してください");
+      await shoot(page, mobile ? "50-nosskey-mobile" : "49-nosskey");
+      await refuse();
+      // Only the confirmation is gone. The form is as it was, and has the focus again.
+      await page.getByText("署名されませんでした").waitFor();
+      await close.waitFor({ state: "hidden" });
+      assert.equal(await page.getByLabel("コメント").inputValue(), "いい記事だった");
+      assert.equal(await send(page).innerText(), "500 satsを送る");
+      assert.equal(await send(page).evaluate((button) => (button.getRootNode() as ShadowRoot).activeElement === button), true);
+    }
+    assert.equal(w.orders.length, 0);
+
+    // Another account may be chosen there meanwhile. The form named Bob.
+    nosskey.user = alice;
+    await send(page).click();
+    await nosskey.approve();
+    await page.getByText("署名されませんでした").waitFor();
+    nosskey.user = bob;
+    await send(page).click();
+    await nosskey.approve();
+    await page.locator(".invoice-view").waitFor();
+    assert.equal(w.orders.length, 1);
+    assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+    assert.equal(w.orders[0]!.request.content, "いい記事だった");
+
+    // The next visit still knows the account, and asks nothing for that.
+    const { loads } = nosskey;
+    await page.reload();
+    await page.getByRole("button", { name: "アカウント: Bob" }).waitFor();
+    assert.equal(nosskey.loads, loads);
+    assert.deepEqual(nosskey.asked, ["getPublicKey", ...Array(5).fill("signEvent")]);
+    await page.context().close();
+  }
+});
+
+test("says why Nosskey can't be chosen in a browser without passkeys", async () => {
+  const { page } = await open(world(), "blank");
+  await page.addInitScript(() => Reflect.deleteProperty(window, "PublicKeyCredential"));
+  await page.goto(`https://site.test/${share}`);
+  await loginButton(page).click();
+  const method = page.locator('[data-method="nosskey"]');
+  await method.getByText("パスキーに対応したブラウザーと、安全な接続（https）が必要です").waitFor();
+  assert.equal(await method.isDisabled(), true);
+  await shoot(page, "51-no-passkeys");
 });
 
 test("tries again when the login couldn't be loaded, and keeps an app when the language changes", async () => {

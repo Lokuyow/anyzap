@@ -95,8 +95,9 @@ export class Login {
     old?.destroy();
     const keytten = createKeytten({
       appName: "anyzap",
-      // No secret keys: other pages of lokuyow.github.io can read what this one saves.
-      methods: ["nip07", "nip46"],
+      // No way in that hands this page a secret key: other pages of lokuyow.github.io can read what
+      // this one saves. With Nosskey, the key stays with nosskey.app, which asks before each signature.
+      methods: ["nip07", "nosskey", "nip46"],
       permissions: ["sign_event:9734"],
       storagePrefix: "anyzap:",
       locale,
@@ -111,7 +112,10 @@ export class Login {
     if (old) await keytten.restore();
     this.#stop = keytten.session.subscribe(({ isAuthenticated, type, pubkey }) => {
       const wasLoggedIn = currentAccount() !== undefined;
-      const waiting = () => (type === "nip46" ? siteText(this.#language).approveInApp : undefined);
+      const waiting = () => {
+        const { approveInApp, approveInNosskey } = siteText(this.#language);
+        return type === "nip46" ? approveInApp : type === "nosskey" ? approveInNosskey : undefined;
+      };
       setAccount(isAuthenticated ? { pubkey, waiting, signEvent: (event) => keytten.signEvent(event) } : undefined);
       if (isAuthenticated || wasLoggedIn) writeNote(isAuthenticated);
       this.#follow(isAuthenticated ? pubkey : undefined);

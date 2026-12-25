@@ -7,6 +7,7 @@ const ja = {
   login: "ログイン",
   retryLogin: "もう一度試す",
   approveInApp: "署名アプリで許可してください",
+  approveInNosskey: "Nosskeyで許可してください",
   account: (name: string) => (name ? `アカウント: ${name}` : "アカウント"),
   /** Two lines. Where a line is too long for the screen, it breaks between its parts. */
   headline: [["何にでも"], ["Zapできる", "ボタンを作る。"]],
@@ -120,6 +121,7 @@ const en: SiteText = {
   login: "Log in",
   retryLogin: "Try again",
   approveInApp: "Approve it in your signer app",
+  approveInNosskey: "Approve it in Nosskey",
   account: (name) => (name ? `Account: ${name}` : "Account"),
   headline: [["Make anything"], ["zappable."]],
   tagline: "Enter an ID or URL to get embed code and a link. No login.",

@@ -165,7 +165,7 @@ npx playwright install chromium
 npm run test:e2e   # in a browser, with relays and a wallet inside the test
 ```
 
-`npm run build` also writes `assets/site.js`, the script of the setup page, and `assets/login.js`, its optional login ([keytten](https://www.npmjs.com/package/keytten)). GitHub Pages serves them from the repository, so commit them when they change. A test checks that. The npm package has no login in it.
+`npm run build` also writes `assets/site.js`, the script of the setup page, and `assets/login.js`, its optional login ([keytten](https://www.npmjs.com/package/keytten)). People can log in with an extension, Nosskey or a signer app, but not by typing a secret key. GitHub Pages serves them from the repository, so commit them when they change. A test checks that. The npm package has no login in it.
 
 ## Credits
 
