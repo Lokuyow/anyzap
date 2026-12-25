@@ -730,6 +730,82 @@ test("keeps its word about the name when an extension appears while the form is 
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
 });
 
+test("shows who the Zap will be from once a button is pressed, and never asks the extension by itself", async () => {
+  const w = world();
+  w.relays[PROFILES]!.events.push(profileEvent(carol, { name: "寿".repeat(3000) }));
+  const nobody = person();
+  const open = async () => {
+    const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.exposeFunction("signAsCarol", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(carol, event));
+    await page.evaluate(() => {
+      const extension = { asked: 0, answer: undefined as string | undefined };
+      Object.assign(window, { extension });
+      window.nostr = {
+        getPublicKey: async () => {
+          extension.asked++;
+          if (!extension.answer) throw new Error("declined");
+          return extension.answer;
+        },
+        signEvent: (event) => (window as any).signAsCarol(event),
+      };
+    });
+    await page.click("#open");
+    await page.getByText("alice@good.wallet.test").waitFor();
+    return page;
+  };
+  const accept = (page: Page, pubkey: string) => page.evaluate((key) => ((window as any).extension.answer = key), pubkey);
+  const timesAsked = (page: Page) => page.evaluate(() => (window as any).extension.asked as number);
+  const sender = (page: Page) => page.locator(".draft .sender");
+
+  const page = await open();
+  assert.match(await sender(page).innerText(), /You\s+Extension account/);
+  assert.equal(await timesAsked(page), 0);
+  await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+  await page.getByLabel("Comment (optional)").fill("Nice post");
+  await shoot(page, "12-sender-start");
+
+  // Declined: the form stays as it is, and works.
+  await page.getByRole("button", { name: "Show my name" }).click();
+  await page.getByRole("button", { name: "Try again" }).waitFor();
+  assert.match(await sender(page).innerText(), /You/);
+  assert.ok(await page.getByRole("button", { name: "Send 500 sats" }).isEnabled());
+
+  await accept(page, bob.pubkey);
+  await page.getByRole("button", { name: "Try again" }).press("Enter");
+  await sender(page).getByText("Bob <img").waitFor();
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  assert.match(await page.evaluate(() => document.querySelector("body > div:last-child")!.shadowRoot!.activeElement!.textContent!), /^Bob/);
+  assert.equal(await page.getByLabel("Comment (optional)").inputValue(), "Nice post");
+  await page.getByLabel("Zap anonymously").check();
+  assert.match(await sender(page).innerText(), /anonymous/);
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  await page.getByLabel("Zap anonymously").uncheck();
+  assert.match(await sender(page).innerText(), /Bob/);
+
+  // It is remembered while the page is open. When another account signs, the form follows.
+  await page.locator(".close-button").click();
+  await page.click("#open");
+  await sender(page).getByText("Bob <img").waitFor();
+  assert.equal(await timesAsked(page), 2);
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.equal(w.orders[0]!.request.pubkey, carol.pubkey);
+  await page.locator(".back-button").click();
+  await sender(page).getByText("寿寿寿").waitFor();
+  assert.equal(await timesAsked(page), 2);
+  assert.ok((await sender(page).boundingBox())!.height < 45);
+  assert.ok(await page.locator(".send-view").evaluate((node) => node.scrollWidth <= node.clientWidth));
+  await shoot(page, "12-sender-long");
+
+  // Without a profile, it is still clear which account it is.
+  const other = await open();
+  await accept(other, nobody.pubkey);
+  await other.getByRole("button", { name: "Show my name" }).click();
+  await sender(other).getByText("nameless").waitFor();
+  assert.match(await sender(other).innerText(), /npub1/);
+});
+
 test("finds a post on its author's own relays, and pays only who signed it", async () => {
   const OUTBOX = "wss://outbox.test";
   const w = world();

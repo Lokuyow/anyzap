@@ -1,13 +1,14 @@
 import { amountClasses, FIRST_AMOUNT, MAX_COMMENT_LENGTH } from "../config.ts";
 import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
-import type { Profile } from "../profiles.ts";
+import type { Profile, ProfileStore } from "../profiles.ts";
 import type { Doubt } from "../recipient.ts";
 import type { Text } from "../text.ts";
 import { AmountInput } from "./amount-input.ts";
 import { AmountScale } from "./amount-scale.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 import { bolt } from "./icons.ts";
+import { SenderLine } from "./sender-line.ts";
 
 export interface SendRequest {
   msats: number;
@@ -20,6 +21,9 @@ export interface SendViewOptions {
   /** Start with "anonymous" ticked. */
   anonymous: boolean;
   amountColors: boolean;
+  profiles: ProfileStore;
+  relays: string[];
+  signal: AbortSignal;
   /** What the form says about its target. */
   about?: HTMLElement;
   onSubmit(request: SendRequest): Promise<void>;
@@ -35,7 +39,7 @@ export class SendView {
   /** Who receives the Zap, for the header of the dialog. */
   readonly recipient: HTMLElement;
 
-  readonly #sender = h("b");
+  readonly #sender: SenderLine;
   readonly #amount: AmountInput;
   readonly #comment = h("textarea", { class: "comment", name: "comment", rows: 2, maxLength: MAX_COMMENT_LENGTH });
   readonly #card: HTMLElement;
@@ -81,13 +85,14 @@ export class SendView {
     });
     this.#comment.placeholder = text.comment;
     this.#comment.setAttribute("aria-label", text.comment);
+    this.#sender = new SenderLine(options);
     this.#card = h(
       "div",
       { class: "card draft" },
       h(
         "div",
         { class: "card-top" },
-        h("div", { class: "you" }, avatar(36), h("div", {}, this.#sender, h("span", {}, text.preview))),
+        this.#sender.element,
         this.#amount.element,
       ),
       this.#comment,
@@ -141,6 +146,11 @@ export class SendView {
     if (canSign && this.#touched) this.#anonymous.checked = true;
     this.#anonymousLabel.hidden = !canSign;
     this.#update();
+  }
+
+  /** Shows the account that signed, which may be another than the one shown so far. */
+  showSender(pubkey: string): void {
+    this.#sender.show(pubkey);
   }
 
   /** Starts over after a payment, so that the same Zap isn't sent twice by accident. */
@@ -260,7 +270,7 @@ export class SendView {
     // What is on its way can't change any more.
     this.#fields.inert = this.#busy;
     const { gettingInvoice, checkingRecipient, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
-    this.#sender.textContent = this.#isAnonymous ? this.#text.anonymousSender : this.#text.you;
+    this.#sender.update(this.#isAnonymous);
     const note = this.#isAnonymous ? publicAnonymous : publicNamed;
     const publicNote = this.#canSign ? note : `${noExtension} ${note}`;
     // Screen readers say it again whenever it is set, so leave it alone while the amount is typed.
