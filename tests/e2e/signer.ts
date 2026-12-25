@@ -1,6 +1,6 @@
 import { nip44 } from "nostr-tools";
 import type { NostrEvent } from "../../src/types.ts";
-import { person, sign, type Person } from "../fixtures.ts";
+import { now, person, sign, type Person } from "../fixtures.ts";
 import type { World } from "./harness.ts";
 
 type Template = Pick<NostrEvent, "kind" | "created_at" | "tags" | "content">;
@@ -10,6 +10,8 @@ export class SignerApp {
   readonly asked: string[] = [];
   /** Whether the person approves signatures at once, or not yet. */
   approves = true;
+  /** How far the clock of the page was put forward. */
+  secondsAhead = 0;
   readonly #key = person();
   readonly #world: World;
   readonly #relay: string;
@@ -41,9 +43,9 @@ export class SignerApp {
     for (const answer of this.#waiting.splice(0)) answer();
   }
 
-  #send(to: string, message: { id: string; result: string }): void {
+  #send(to: string, message: { id: string; result: string; error?: string }): void {
     const content = nip44.encrypt(JSON.stringify(message), nip44.getConversationKey(this.#key.secret, to));
-    this.#world.publish(this.#relay, sign(this.#key, { kind: 24133, tags: [["p", to]], content }));
+    this.#world.publish(this.#relay, sign(this.#key, { kind: 24133, tags: [["p", to]], content, created_at: now() + this.secondsAhead }));
   }
 
   #answer(event: NostrEvent): void {
@@ -58,7 +60,11 @@ export class SignerApp {
     else if (method === "sign_event") {
       const answer = () => reply(JSON.stringify(sign(this.#user, JSON.parse(params[0]!) as Template)));
       if (this.approves) answer();
-      else this.#waiting.push(answer);
+      else {
+        // Some apps want the person to approve on a web page first.
+        this.#send(event.pubkey, { id, result: "auth_url", error: "https://signer.test/approve" });
+        this.#waiting.push(answer);
+      }
     }
   }
 }

@@ -224,3 +224,30 @@ test("tries again when the login couldn't be loaded, and keeps an app when the l
   await page.locator(".invoice-view").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
 });
+
+test("can be tried again after nobody answered, or after it was closed", async () => {
+  const w = world();
+  const app = new SignerApp(w, "wss://relay.primal.net", bob);
+  const { page } = await open(w, share);
+  const link = page.locator('a[href^="nostrconnect:"]');
+  await page.clock.install();
+  await loginButton(page).click();
+  await page.locator('[data-method="nip46"]').click();
+  await link.waitFor();
+  const first = await link.getAttribute("href");
+  app.secondsAhead = 5 * 60 + 1;
+  await page.clock.fastForward(app.secondsAhead * 1000);
+  await page.getByRole("button", { name: "もう一度つなぐ" }).waitFor();
+  await shoot(page, "48-no-answer");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-method="nip46"]').waitFor({ state: "hidden" });
+
+  assert.equal(await loginButton(page).innerText(), "ログイン");
+  await loginButton(page).click();
+  await page.locator('[data-method="nip46"]').click();
+  await link.waitFor();
+  const uri = (await link.getAttribute("href"))!;
+  assert.notEqual(uri, first);
+  app.scan(uri);
+  await page.getByRole("button", { name: "アカウント: Bob" }).waitFor();
+});
