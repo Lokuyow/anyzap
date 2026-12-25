@@ -10,7 +10,7 @@ function draw(tag: string, attributes: Record<string, string>, ...children: SVGE
   return element;
 }
 
-const eye = (cx: string) => draw("circle", { cx, cy: "33", r: "2.8" });
+const eye = (cx: string) => draw("circle", { cx, cy: "32", r: "2.5" });
 
 /**
  * A small bolt that looks around and blinks while it waits for the first Zap. The words next to it
@@ -19,9 +19,14 @@ const eye = (cx: string) => draw("circle", { cx, cy: "33", r: "2.8" });
 export function waitingBolt(): SVGElement {
   return draw(
     "svg",
-    { class: "waiting-bolt", viewBox: "8 4 53 62", "aria-hidden": "true" },
-    draw("path", { d: "M36 8 12 38h16l-4 24 29-32H36z" }),
-    draw("g", { class: "look-around" }, draw("g", { class: "eyes" }, eye("28"), eye("39"))),
+    { class: "waiting-bolt", viewBox: "11 8 45 54", "aria-hidden": "true" },
+    draw("path", { class: "body", d: "M35 14 17 36h14l-3 20 22-26H35z" }),
+    draw(
+      "g",
+      { class: "face" },
+      draw("g", { class: "eyes" }, eye("28"), eye("39")),
+      draw("path", { class: "mouth", d: "M31.5 36.5q2 2 4 0" }),
+    ),
   );
 }
 
