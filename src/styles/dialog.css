@@ -243,8 +243,6 @@ header {
   }
 
   & .waiting-bolt {
-    --eye: var(--paper);
-
     width: 56px;
     margin-bottom: 16px;
   }

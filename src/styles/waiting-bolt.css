@@ -1,24 +1,31 @@
-/* The small bolt where no Zap has arrived yet. --eye is the color behind it. */
+/* The small bolt where no Zap has arrived yet. Its colors go with light and with dark. */
 
 .waiting-bolt {
   display: block;
   flex-shrink: 0;
 
-  & path {
-    fill: currentColor;
-    stroke: currentColor;
+  & .body {
+    fill: #ffb300;
+    stroke: #ffb300;
     stroke-linejoin: round;
-    stroke-width: 6;
+    stroke-width: 11;
+  }
+
+  & .face {
+    fill: #3d2b00;
+    animation: look-around 6s ease-in-out var(--loops, infinite);
   }
 
   & .eyes {
-    fill: var(--eye);
-    transform-origin: 33.5px 33px;
+    transform-origin: 33.5px 32px;
     animation: blink 6s ease-in-out var(--loops, infinite);
   }
 
-  & .look-around {
-    animation: look-around 6s ease-in-out var(--loops, infinite);
+  & .mouth {
+    fill: none;
+    stroke: #3d2b00;
+    stroke-linecap: round;
+    stroke-width: 1.6;
   }
 }
 
@@ -48,11 +55,11 @@
 
   26%,
   42% {
-    transform: translateX(-3px);
+    transform: translateX(-2px);
   }
 
   52%,
   66% {
-    transform: translateX(3px);
+    transform: translateX(2px);
   }
 }
