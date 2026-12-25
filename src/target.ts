@@ -1,6 +1,7 @@
 import { decode } from "nostr-tools/nip19";
 import { LNURL_TIMEOUT_MS } from "./config.ts";
 import { ZapError } from "./lnurl.ts";
+import { shortenMiddle } from "./text.ts";
 import type { Filter } from "./types.ts";
 
 /** What is zapped: a person, one event, an addressable event, a web page, or a relay. */
@@ -14,6 +15,8 @@ export interface Target {
   eventId?: string;
   address?: string;
   kind?: number;
+  /** The address of a web page or relay, spelled the one way that its Zaps use. */
+  url?: string;
   /** The recipient is only the contact that a relay names, so the sender has to confirm them. */
   isContact?: boolean;
   relayHints: string[];
@@ -108,14 +111,21 @@ function externalTarget(type: "page" | "relay", url: string, recipient: string):
     type,
     pubkey: recipient,
     address,
+    url,
     relayHints: [],
     receiptFilter: { kinds: [9735], "#a": [address] },
   };
 }
 
+/** The title is one line on a phone. It must not hide that "relay.example.com.other.test" belongs to other.test. */
+const MAX_HOST_LENGTH = 36;
+const HOST_END_LENGTH = 24;
+
 const describeExternal = (url: string) => {
   const address = url.replace(/^\w+:\/\//, "");
-  return { label: readable(address), link: `https://${address}` };
+  const [host] = address.split(/[/?#]/, 1) as [string];
+  const label = shortenMiddle(host, MAX_HOST_LENGTH, HOST_END_LENGTH) + readable(address.slice(host.length));
+  return { label, link: `https://${address}` };
 };
 
 /** Turns "%E8%A8%98" back into letters, unless that hides something or changes the direction of the text. */
@@ -144,12 +154,12 @@ export async function resolveTarget(input: string, recipient?: string): Promise<
 }
 
 /** The contact in a relay's information document (NIP-11). */
-export async function fetchRelayContact(relay: string): Promise<string> {
+export async function fetchRelayContact(relay: string, timeoutMs = LNURL_TIMEOUT_MS): Promise<string> {
   let info: { pubkey?: unknown } | null;
   try {
     const response = await fetch(relay.replace(/^wss:/, "https:"), {
       headers: { accept: "application/nostr+json" },
-      signal: AbortSignal.timeout(LNURL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       credentials: "omit",
     });
     info = (await response.json()) as typeof info;

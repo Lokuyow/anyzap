@@ -206,6 +206,7 @@ export class ListView {
     const showName = (value: string | undefined) => {
       name.classList.remove("skeleton");
       name.textContent = value ?? text.nameless;
+      name.title = value ?? "";
     };
 
     let currentNip05: string | undefined;

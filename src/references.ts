@@ -3,6 +3,7 @@ import { RELAY_TIMEOUT_MS } from "./config.ts";
 import { supersedes } from "./profiles.ts";
 import type { RelayClient } from "./relay.ts";
 import { externalOf } from "./target.ts";
+import { shortenEnd } from "./text.ts";
 import { tagValue, type NostrEvent } from "./types.ts";
 
 /** What a Zap to a person was for. */
@@ -12,6 +13,7 @@ export interface Reference {
 }
 
 const BATCH_DELAY_MS = 100;
+const MAX_EXCERPT_LENGTH = 300;
 
 /** Looks up the events that were zapped, several at a time. */
 export class ReferenceLoader {
@@ -89,11 +91,11 @@ function describe(event: NostrEvent): string {
   if (event.kind === 40) {
     try {
       const { name } = JSON.parse(event.content) as { name?: unknown };
-      if (typeof name === "string") return name;
+      if (typeof name === "string") return shortenEnd(name, MAX_EXCERPT_LENGTH);
     } catch {
       // Fall through to the raw content.
     }
   }
   const title = event.kind === 1 ? undefined : (tagValue(event, "title") ?? tagValue(event, "name") ?? tagValue(event, "alt"));
-  return title || event.content.slice(0, 300) || `kind ${event.kind}`;
+  return shortenEnd(title || event.content, MAX_EXCERPT_LENGTH) || `kind ${event.kind}`;
 }

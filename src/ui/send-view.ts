@@ -2,6 +2,7 @@ import { MAX_COMMENT_LENGTH, PRESET_AMOUNTS } from "../config.ts";
 import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
 import type { Profile } from "../profiles.ts";
+import type { Doubt } from "../recipient.ts";
 import type { Text } from "../text.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 
@@ -33,7 +34,11 @@ export class SendView {
   readonly #publicNote = h("p", { role: "status" });
   readonly #splitNote = h("p", { class: "note", hidden: true });
   readonly #confirm = h("input", { type: "checkbox", name: "confirm" });
-  readonly #contact = h("div", { class: "contact", hidden: true });
+  readonly #consent = h("div", { class: "consent", hidden: true });
+  readonly #doubtNote = h("p", { class: "note", hidden: true });
+  #doubt: Doubt | undefined;
+  /** Whether it is still being checked who the recipient is. */
+  #isChecking = false;
   readonly #error = h("p", { class: "error", role: "alert" });
   readonly #submit = h("button", { type: "submit", class: "primary-button", disabled: true });
   readonly #text: Text;
@@ -60,7 +65,8 @@ export class SendView {
       "form",
       { class: "send-view", noValidate: true },
       h("div", { class: "recipient" }, this.#picture, h("div", {}, this.#name, this.#address)),
-      this.#contact,
+      this.#consent,
+      this.#doubtNote,
       h("div", { class: "presets" }, ...this.#presets),
       this.#amount,
       this.#comment,
@@ -113,6 +119,7 @@ export class SendView {
     this.#name.href = `https://njump.me/${npub}`;
     this.#name.classList.remove("skeleton");
     this.#name.textContent = profile.name ?? this.#text.nameless;
+    this.#name.title = profile.name ?? "";
     setAvatar(this.#picture, profile.picture);
   }
 
@@ -130,11 +137,27 @@ export class SendView {
     this.#splitNote.hidden = false;
   }
 
-  /** Nobody said that this person takes money for the relay, so the sender has to agree first. */
-  askToConfirm(): void {
-    const { contact, confirmContact } = this.#text;
-    this.#contact.replaceChildren(h("p", {}, contact), h("label", { class: "anonymous" }, this.#confirm, confirmContact));
-    this.#contact.hidden = false;
+  /** Nothing can be sent until `setDoubt` is called. */
+  awaitCheck(): void {
+    this.#isChecking = true;
+    this.#update();
+  }
+
+  /** Says why the money may go to somebody else than expected. Where that can deceive, the sender has to agree first. */
+  setDoubt(doubt: Doubt | undefined): void {
+    const { doubts, confirmContact } = this.#text;
+    this.#isChecking = false;
+    // They agreed to what was said before.
+    if (doubt !== this.#doubt) this.#confirm.checked = false;
+    this.#doubt = doubt;
+    const isNote = doubt === "chosen";
+    this.#doubtNote.hidden = !isNote;
+    this.#doubtNote.textContent = isNote ? doubts.chosen : "";
+    this.#consent.hidden = !doubt || isNote;
+    if (doubt && !isNote) {
+      const label = h("label", { class: "anonymous" }, this.#confirm, confirmContact);
+      this.#consent.replaceChildren(h("p", {}, doubts[doubt]), label);
+    }
     this.#update();
   }
 
@@ -191,12 +214,14 @@ export class SendView {
     this.#presets.forEach((button, index) => {
       button.setAttribute("aria-pressed", String(PRESET_AMOUNTS[index] === sats));
     });
-    const unconfirmed = !this.#contact.hidden && !this.#confirm.checked;
-    this.#submit.disabled = this.#busy || !this.#provider || unconfirmed;
+    const isUnconfirmed = !this.#consent.hidden && !this.#confirm.checked;
+    this.#submit.disabled = this.#busy || !this.#provider || this.#isChecking || isUnconfirmed;
     this.#submit.classList.toggle("busy", this.#busy);
-    const { gettingInvoice, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
+    const { gettingInvoice, checkingRecipient, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
     const note = this.#isAnonymous ? publicAnonymous : publicNamed;
     this.#publicNote.textContent = this.#canSign ? note : `${noExtension} ${note}`;
-    this.#submit.textContent = this.#busy ? gettingInvoice : sats > 0 ? zapAmount(formatNumber(sats)) : zap;
+    const action = sats > 0 ? zapAmount(formatNumber(sats)) : zap;
+    const isWaiting = this.#isChecking && this.#provider !== undefined;
+    this.#submit.textContent = this.#busy ? gettingInvoice : isWaiting ? checkingRecipient : action;
   }
 }

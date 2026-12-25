@@ -19,6 +19,9 @@ import { SendView, type SendRequest } from "./send-view.ts";
 
 type View = ZapDialogView | "invoice";
 
+/** For the page of a shared link, which itself says that the link chose the recipient. */
+export const recipientNote = { isShownByPage: false };
+
 export class ZapDialog implements ZapDialogHandle {
   readonly #abort = new AbortController();
   readonly #host = h("div");
@@ -70,6 +73,7 @@ export class ZapDialog implements ZapDialogHandle {
       signal,
     });
     this.#send = new SendView(text, options.anonymous ?? false, (request) => this.#requestZap(request));
+    if (recipient) this.#send.awaitCheck();
     this.#invoice = new InvoiceView(text, () => {
       this.#show("list");
       this.#send.reset();
@@ -91,7 +95,7 @@ export class ZapDialog implements ZapDialogHandle {
           this.#list.setPayee(provider && { pubkey, signer: provider.nostrPubkey });
         },
         onSplit: (count) => this.#send.showSplit(count),
-        onContact: () => this.#send.askToConfirm(),
+        onDoubt: (doubt) => this.#send.setDoubt(doubt === "chosen" && recipientNote.isShownByPage ? undefined : doubt),
         onError: (error) => {
           this.#send.showError(explain(error, text));
           this.#send.setProvider(undefined);
@@ -100,9 +104,11 @@ export class ZapDialog implements ZapDialogHandle {
       },
     });
 
+    // Whoever placed the button can write any heading, so the form itself says which site or relay it is for.
+    const hidesTarget = options.heading?.trim() && (about.type === "page" || about.type === "relay");
     this.#views = {
       list: h("div", { class: "view" }, this.#list.element, h("div", { class: "footer" }, this.#zapButton)),
-      send: h("div", { class: "view" }, this.#send.element),
+      send: h("div", { class: "view" }, hidesTarget ? h("p", { class: "zapped-address" }, text.titleTo(about.label)) : undefined, this.#send.element),
       invoice: h("div", { class: "view" }, this.#invoice.element),
     };
     for (const view of Object.values(this.#views)) view.tabIndex = -1;

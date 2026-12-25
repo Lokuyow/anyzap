@@ -42,11 +42,11 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | Attribute | |
 | --- | --- |
 | `target` | What to zap and view: an npub, nprofile, note, nevent or naddr, the `https://` address of a web page, `page` for the page being viewed, or the `wss://` address of a relay. |
-| `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. |
+| `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. The account can be somebody else's: see [who receives the Zaps](#who-receives-the-zaps). |
 | `relays` | (Optional) Comma-separated relays. Received Zaps are read from them, and the receipts of new Zaps are requested on them. |
 | `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
 | `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |
-| `heading` | (Optional) Heading of the dialog. By default the shortened target. |
+| `heading` | (Optional) Heading of the dialog. By default the shortened target. For a web page or relay, the form still says its address. |
 | `color` | (Optional) Color of the main buttons, as `#rgb` or `#rrggbb`. |
 | `amount-colors` | (Optional) `false` turns off the colors by amount. |
 | `anonymous` | (Optional) Ticks "Zap anonymously" from the start. |
@@ -80,15 +80,23 @@ With the script tag, the same function is `window.anyzap.openZapDialog`.
 - **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
 - **A post that isn't found** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there. So that only helps to find the post, on the relays its author writes to.
 - **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
-- **A relay without `to`** is asked for the contact in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). A contact isn't necessarily who takes the money, so the visitor has to confirm that account before sending.
+
+### Who receives the Zaps
+
+Anyone can make a button, also one whose Zaps go to somebody else. A recipient only needs a Lightning address that supports Zaps in their Nostr profile, and doesn't have to agree to the button. `to` can name anybody, so the form compares it with what is zapped:
+
+- **An account, a post or an article:** if `to` is that account, the author, or a receiver in the post's `zap` tags, nothing more is said. Otherwise a note says that whoever placed the button chose the recipient.
+- **A web page:** nothing on Nostr tells who owns it, so the note is always there.
+- **A relay with `to`** is asked for the `pubkey` in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). If that is somebody else, or if the relay names nobody or doesn't answer within 5 seconds, the form says so, and the visitor has to confirm the recipient before sending.
+- **A relay without `to`:** the Zap goes to that `pubkey`. A contact isn't necessarily who takes the money, so the visitor has to confirm it here too.
 
 ### What visitors' browsers connect to
 
-The relays, the profile relays, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+The relays, the profile relays, a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
 
 ### Links from the setup page
 
-A shared link holds its settings after the `#`, so they aren't sent to the server that hosts the page. Anyone can make such a link. It can name a target, a recipient, relays and a color, but no words: the names on the page come from the target and from the recipient's profile. If the link chose the recipient, the page says so before the form opens.
+A shared link holds its settings after the `#`, so they aren't sent to the server that hosts the page. Anyone can make such a link. It can name a target, a recipient, relays and a color, but no words: the names on the page come from the target and from the recipient's profile. If the link chose a recipient who isn't known to be the owner of the target, the page says so before the form opens.
 
 ## Coming from nostr-zap-view or nostr-zap
 

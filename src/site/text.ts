@@ -3,15 +3,15 @@ import type { Target } from "../target.ts";
 
 const ja = {
   otherLanguage: "English",
-  tagline: "Zapを受け取って、応援してくれた人も見せられるウィジェット。画面で選ぶだけで、サイトに貼るコードかリンクができます。ログインも、Nostrへの投稿も要りません。",
+  tagline: "Zapを送れて、応援した人も見られるウィジェット。画面で選ぶだけで、サイトに貼るコードか、配れるリンクができます。ログインも、Nostrへの投稿も要りません。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
 
-  what: "1. 何へのZapを受け取りますか？",
+  what: "1. 何にZapできるようにしますか？",
   whatHint: "アカウント、投稿、記事、Webページ、リレーのどれでも、IDかURLをそのまま貼ってください。",
   whatLabel: "対象のIDかURL",
-  mine: "自分のアカウントを使う",
-  noKey: "拡張機能からアカウントを読めませんでした。",
+  mine: "拡張機能から自分の公開鍵を入れる",
+  noKey: "拡張機能から公開鍵を読めませんでした。",
   recognized: {
     profile: "Nostrのアカウントです。",
     event: "Nostrの投稿です。",
@@ -31,10 +31,11 @@ const ja = {
   unknown: "読み取れませんでした。npub、note、nevent、naddr、Webページやリレーのアドレスを貼れます。",
   secret:
     "それは秘密鍵です。入力欄から消しました。どこにも送っていませんが、秘密鍵はどのサイトにも貼らないでください。使うのはnpubで始まる公開鍵です。",
-  scope: "Zapをどう数えますか？",
-  wholeAccount: "このアカウント宛てを全部まとめる",
-  thisPage: "このページだけ",
-  eachPage: "コードを貼ったページごとに分ける",
+  pageScope: "どのページへのZapにしますか？",
+  accountScope: "何へのZapにしますか？",
+  thisPage: "上に入れたURL",
+  thisAccount: "上に入れたアカウント",
+  eachPage: "コードを貼ったそれぞれのページ（ブログ向け）",
   eachPageHint: "ブログのテンプレートに1回貼れば、記事ごとに集まります。",
 
   who: "2. だれが受け取りますか？",
@@ -50,9 +51,11 @@ const ja = {
   checking: "Zapを受け取れるか確認しています...",
   ready: "Zapを受け取れます。",
   notReady: "このままではZapを受け取れません。",
-  fixAddress: "Nostrのプロフィールに、Zapに対応したLightningアドレスを設定してください。",
+  fixAddress: "このアカウントの持ち主が、自分のNostrプロフィールにZap対応のLightningアドレスを設定すると、受け取れるようになります。",
   contact: "リレーが連絡先として公開しているアカウントです。受取人にしない場合、送る人に毎回確認してもらいます。",
   adopt: "この人を受取人にする",
+  otherAdmin: "リレーが公開している管理者とは別のアカウントです。送る人にはそのことを伝え、確認してもらいます。",
+  unknownAdmin: "このアカウントがリレーの管理者かどうかを確かめられませんでした。送る人にはそのことを伝え、確認してもらいます。",
 
   look: "3. 見た目",
   withSupporters: "応援した人とボタン",
@@ -93,15 +96,15 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
-  tagline: "Receive Zaps, and show who supported you. Choose on this page, and get code for your site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
+  tagline: "A widget to send Zaps and see who sent them. Choose on this page, and get code for a site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
   source: "View on GitHub",
   readme: "Documentation",
 
   what: "1. What should people zap?",
   whatHint: "An account, a post, an article, a web page or a relay. Paste its ID or address as it is.",
   whatLabel: "ID or address of the target",
-  mine: "Use my account",
-  noKey: "Couldn't read your account from the extension.",
+  mine: "Fill in my npub from the extension",
+  noKey: "Couldn't read your public key from the extension.",
   recognized: {
     profile: "This is a Nostr account.",
     event: "This is a Nostr post.",
@@ -121,11 +124,12 @@ const en: SiteText = {
   unknown: "Couldn't read this. You can paste an npub, note, nevent or naddr, or the address of a web page or relay.",
   secret:
     "That is a secret key. It was removed from the field and sent nowhere, but never paste it into any site. What you need is the public key, which starts with npub.",
-  scope: "How should Zaps be counted?",
-  wholeAccount: "Everything sent to this account",
-  thisPage: "For this page only",
-  eachPage: "Separately for each page that has the code",
-  eachPageHint: "Paste it once into your blog's template, and every article collects its own Zaps.",
+  pageScope: "Which page are the Zaps for?",
+  accountScope: "What are the Zaps for?",
+  thisPage: "The address entered above",
+  thisAccount: "The account entered above",
+  eachPage: "Each page that has the code (for blogs)",
+  eachPageHint: "Paste it once into a blog's template, and every article collects its own Zaps.",
 
   who: "2. Who receives the Zaps?",
   whoStart: "Leave this empty for an account or a post, and its owner receives the Zaps. A web page always needs it.",
@@ -140,10 +144,12 @@ const en: SiteText = {
   checking: "Checking whether Zaps can be received...",
   ready: "Ready to receive Zaps.",
   notReady: "Zaps can't be received yet.",
-  fixAddress: "Add a Lightning address that supports Zaps to the Nostr profile.",
+  fixAddress: "The owner of this account can change that by adding a Lightning address that supports Zaps to their Nostr profile.",
   contact:
     "The relay names this account as its contact. Unless you make it the recipient, everyone who sends a Zap has to confirm it.",
   adopt: "Make this the recipient",
+  otherAdmin: "This isn't the administrator that the relay names. Everyone who sends a Zap is told so, and has to confirm it.",
+  unknownAdmin: "It couldn't be checked whether this account runs the relay. Everyone who sends a Zap is told so, and has to confirm it.",
 
   look: "3. Appearance",
   withSupporters: "Supporters and button",

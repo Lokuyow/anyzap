@@ -279,6 +279,7 @@ legend {
 .status {
   margin-top: 6px;
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .good {
@@ -305,6 +306,11 @@ legend {
 }
 
 .person-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   color: inherit;
   font-weight: 600;
   overflow-wrap: anywhere;

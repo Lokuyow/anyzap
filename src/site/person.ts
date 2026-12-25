@@ -3,7 +3,7 @@ import { DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "../config.ts";
 import { h } from "../dom.ts";
 import { ZapError } from "../lnurl.ts";
 import { findRelayList, readRelays } from "../profiles.ts";
-import { Recipient } from "../recipient.ts";
+import { Recipient, type Doubt } from "../recipient.ts";
 import { sharedStores } from "../shared.ts";
 import { parseNpub, resolveTarget, shorten } from "../target.ts";
 import { explain, type Text } from "../text.ts";
@@ -15,8 +15,8 @@ const EXTRA_RELAYS = 3;
 export interface PersonListener {
   /** The recipient was found, also if they can't receive Zaps. */
   onFound?(pubkey: string): void;
-  /** The recipient is only the contact that a relay names. */
-  onContact?(): void;
+  /** Known once the page or a relay has named the recipient, and that was compared with the target. */
+  onDoubt?(doubt: Doubt | undefined): void;
   /** The relay names nobody, or can't be asked. */
   onNobody?(): void;
 }
@@ -74,6 +74,7 @@ export class PersonCard {
         onProfile: (profile, owner) => {
           const full = npubEncode(owner);
           this.#name.textContent = profile.name ?? this.#widgetText.nameless;
+          this.#name.title = profile.name ?? "";
           this.#name.href = `https://njump.me/${full}`;
           this.#npub.textContent = shorten(full);
           setAvatar(this.#picture, profile.picture);
@@ -87,7 +88,7 @@ export class PersonCard {
           if (provider) this.#report("good", this.#text.ready);
           else this.#report("", this.#text.checking);
         },
-        onContact: () => listener.onContact?.(),
+        onDoubt: (doubt) => listener.onDoubt?.(doubt),
         onError: (error) => {
           const { notReady, fixAddress } = this.#text;
           const fixable = error instanceof ZapError && ["noAddress", "zapsUnsupported"].includes(error.code);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { neventEncode, npubEncode, noteEncode, nsecEncode } from "nostr-tools/nip19";
+import { neventEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
-import { person, profileEvent, receipt, sign } from "../fixtures.ts";
+import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
 
 const DAMUS = "wss://relay.damus.io";
@@ -91,7 +91,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   assert.match(await code(page), /show="button"/);
   await page.getByRole("button", { name: "元に戻す" }).click();
   assert.doesNotMatch(await code(page), /color=/);
-  await page.getByLabel("ページごとに分ける").check();
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "QRを画像で保存" }).click();
@@ -118,7 +118,10 @@ test("asks who receives the Zaps of a web page, and covers every article with on
   await recipient(page).fill(npub);
   await page.getByText("Zapを受け取れます。").waitFor();
   assert.match(await code(page), /target="https:\/\/example.com\/post"\n {2}to="npub1/);
-  await page.getByLabel("コードを貼ったページごとに分ける").check();
+  const question = page.locator("fieldset");
+  await question.getByText("どのページへのZapにしますか？").waitFor();
+  assert.ok(await question.getByLabel("上に入れたURL").isChecked());
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
   assert.match(await code(page), new RegExp(`target="page"\n  to="${npub}"`));
   assert.match(await link(page), /#target=https:\/\/example.com\/post&to=npub1/);
 
@@ -127,7 +130,9 @@ test("asks who receives the Zaps of a web page, and covers every article with on
   await page.getByText("Nostrのアカウントです。").waitFor();
   await recipient(page).fill("");
   await page.waitForTimeout(400);
-  await page.getByLabel("コードを貼ったページごとに分ける").check();
+  await question.getByText("何へのZapにしますか？").waitFor();
+  assert.ok(await question.getByLabel("上に入れたアカウント").isChecked());
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
   assert.match(await code(page), new RegExp(`target="page"\n  to="${npub}"`));
   assert.match(await link(page), new RegExp(`#target=${npub}(&relays.*)?$`));
 });
@@ -159,6 +164,13 @@ test("offers a relay's contact as the recipient, and leaves the choice to the ow
   await page.locator("pre").getByText(`to="${npub}"`).waitFor();
   await page.getByText("リレーが連絡先として公開している").waitFor({ state: "hidden" });
   await page.getByText("Zapを受け取れます。").waitFor();
+  assert.equal(await page.getByText("送る人にはそのことを伝え").count(), 0);
+
+  // Somebody else is allowed, but whoever makes the button learns what senders will be told.
+  await recipient(page).fill(npubEncode(bob.pubkey));
+  await page.getByText("管理者とは別のアカウントです。送る人にはそのことを伝え").waitFor();
+  await page.locator("pre").getByText(`to="${npubEncode(bob.pubkey)}"`).waitFor();
+  await shoot(page, "29-setup-other-admin");
 
   // A mistyped recipient must not turn into the relay's contact without a word.
   await recipient(page).fill(`${npub}x`);
@@ -173,6 +185,23 @@ test("offers a relay's contact as the recipient, and leaves the choice to the ow
   assert.equal(await page.locator("pre").isVisible(), false);
   await recipient(page).fill(npub);
   await page.locator("pre").getByText("wss://quiet.test").waitFor();
+  await page.getByText("管理者かどうかを確かめられませんでした。送る人にはそのことを伝え").waitFor();
+});
+
+test("makes a button for somebody else from whatever names them", async () => {
+  const w = world();
+  w.documents["https://example.com/.well-known/nostr.json?name=alice"] = { names: { alice: alice.pubkey } };
+  const page = await setup(w, { mobile: true });
+  await target(page).fill("https://example.com/post");
+  for (const name of [`https://njump.me/${npub}`, `https://njump.me/${nprofileEncode({ pubkey: alice.pubkey })}`, `nostr:${npub}`, "alice@example.com"]) {
+    await recipient(page).fill("");
+    await page.locator("pre").waitFor({ state: "hidden" });
+    await recipient(page).fill(name);
+    await page.locator("pre").getByText("https://example.com/post").waitFor();
+    assert.match(await code(page), /to="n(pub|profile)1/, name);
+    await page.getByText("Zapを受け取れます。").waitFor();
+  }
+  await shoot(page, "30-setup-for-others");
 });
 
 test("throws a secret key away, and says what else is wrong", async () => {
@@ -186,7 +215,7 @@ test("throws a secret key away, and says what else is wrong", async () => {
   await page.getByText("読み取れませんでした。").waitFor();
   await target(page).fill(npubEncode(bob.pubkey));
   await page.getByText("このままではZapを受け取れません。").waitFor();
-  await page.getByText("Lightningアドレスを設定してください").waitFor();
+  await page.getByText("このアカウントの持ち主が、自分のNostrプロフィールに").waitFor();
   await target(page).fill("nobody@example.com");
   await page.getByText("見つかりませんでした。npubを").waitFor();
   assert.equal(await page.locator("pre").isVisible(), false);
@@ -205,13 +234,51 @@ test("takes the account from the extension, on a phone", async () => {
   await page.evaluate(() => {
     window.nostr = { getPublicKey: () => (window as any).aliceKey(), signEvent: () => Promise.reject(new Error()) };
   });
-  await page.getByRole("button", { name: "自分のアカウントを使う" }).first().click();
+  await page.getByRole("button", { name: "拡張機能から自分の公開鍵を入れる" }).first().click();
   await page.getByText("Zapを受け取れます。").waitFor();
   await page.locator(".stage").scrollIntoViewIfNeeded();
   await page.locator(".stage .chip").nth(2).waitFor();
   await shoot(page, "23-setup-phone");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
+
+for (const [kind, name] of [["unbroken", "寿".repeat(3000)], ["spaced", "Very long name ".repeat(300)]] as const) {
+  test(`keeps a very long name short on a phone: ${kind}`, async () => {
+    const w = world();
+    const address = `${"a".repeat(300)}@good.wallet.test`;
+    w.relays["wss://purplepag.es"]!.events.push(
+      ...[alice, bob].map((by) => sign(by, { kind: 0, content: JSON.stringify({ name, lud16: address }), created_at: now() + 1 })),
+    );
+    w.relays[DAMUS]!.events.push(receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, comment: name }));
+    const page = await setup(w, { mobile: true });
+    const height = async (selector: string) => (await page.locator(selector).first().boundingBox())!.height;
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+    await target(page).fill(npub);
+    await page.getByText("Zapを受け取れます。").waitFor();
+    assert.ok((await height(".person-name")) < 60);
+    // Who gets the money stays readable: the end of the address, and the account.
+    const ids = await page.locator(".person-id").allInnerTexts();
+    assert.match(ids[0]!, /^a+…a+@good\.wallet\.test$/);
+    assert.match(ids[1]!, /^npub1/);
+    assert.ok((await height(".person")) < 160);
+    assert.ok((await page.locator(".person-name").getAttribute("title"))!.length <= 200);
+    assert.ok(await fits());
+    await shoot(page, `26-long-name-${kind}`);
+
+    await page.locator(".stage").scrollIntoViewIfNeeded();
+    await page.locator(".stage .supporters").click();
+    await page.locator(".zap-details").getByText(name.slice(0, 20)).waitFor();
+    assert.ok((await height(".sender-name")) < 30);
+    assert.ok((await height(".zap-details")) <= 340);
+    await page.locator(".footer .primary-button").click();
+    await page.locator("dialog").getByText("@good.wallet.test").waitFor();
+    assert.ok((await height(".recipient-name")) < 60);
+    assert.ok((await height(".recipient")) < 160);
+    assert.ok(await fits());
+    await shoot(page, `27-long-name-form-${kind}`, false);
+  });
+}
 
 test("a shared link opens the form, names the real recipient, and shows the Zap when it arrives", async () => {
   const w = world();
@@ -247,6 +314,8 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   assert.equal(await page.getByText("Red Cross").count(), 0);
   await page.locator(".zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
+  await page.locator("dialog").getByRole("button", { name: "Zap", exact: true }).and(page.locator(":enabled")).waitFor();
+  assert.equal(await page.getByText("ボタンを置いた人が決めています").count(), 0);
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert.equal(await page.locator(".share .person-name").innerText(), "Alice");
@@ -256,6 +325,26 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   await page.evaluate(() => (location.hash = "#target=https://redcross.test"));
   await page.getByText("このリンクは正しくない").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
+});
+
+test("a shared link says when a relay names another administrator, and nothing when it names the recipient", async () => {
+  const w = world();
+  w.documents["https://relay.test/"] = { pubkey: bob.pubkey };
+  w.documents["https://own.test/"] = { pubkey: alice.pubkey };
+  const open = (relay: string) =>
+    w.page(browser, "", { path: `anyzap/zap/#target=${relay}&to=${npub}`, locale: "ja-JP", mobile: true });
+  const other = await open("wss://relay.test");
+  await other.locator(".share > .note").getByText("管理者とは別の人に届きます").waitFor();
+  await other.locator(".zap-button").click();
+  await other.locator("dialog").getByText("alice@good.wallet.test").waitFor();
+  await other.locator("dialog").getByLabel("このアカウントに送る").waitFor();
+  assert.ok(await other.locator(".send-view .primary-button").isDisabled());
+
+  const own = await open("wss://own.test");
+  await own.locator(".zap-button").click();
+  await own.locator(".send-view .primary-button:enabled").waitFor();
+  assert.equal(await own.locator(".share > .note").isVisible(), false);
+  assert.equal(await own.getByRole("checkbox").count(), 0);
 });
 
 test("a shared link can't claim to be the author of a post that isn't found", async () => {

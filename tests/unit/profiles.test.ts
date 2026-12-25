@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PROFILE_RELAYS } from "../../src/config.ts";
-import { ProfileStore, supersedes, writeRelays } from "../../src/profiles.ts";
+import { parseProfile, ProfileStore, supersedes, writeRelays } from "../../src/profiles.ts";
 import { person, profileEvent, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
@@ -64,6 +64,14 @@ test("looks up several people in one request, and doesn't repeat it for a while"
   assert.equal(requests.filter(({ relay }) => relay === fast).length, 1);
   await store.load(people[0]!.pubkey, [], { force: true });
   assert.equal(requests.filter(({ relay }) => relay === fast).length, 2);
+});
+
+test("cuts a name that is too long, but no emoji in it", () => {
+  const nameOf = (name: string) => parseProfile(profileEvent(person(), { name })).name!;
+  assert.equal(nameOf(" two\n\nlines "), "two lines");
+  assert.equal(nameOf("⚡".repeat(200)), "⚡".repeat(200));
+  assert.equal(nameOf("🎄".repeat(200)), "🎄".repeat(200));
+  assert.equal(nameOf("🎄".repeat(5000)), `${"🎄".repeat(199)}…`);
 });
 
 test("on the same date the lowest id wins (NIP-01)", () => {

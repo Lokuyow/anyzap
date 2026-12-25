@@ -25,6 +25,9 @@ export const RELAY_TIMEOUT_MS = 8000;
 /** Longest wait for an answer from a Lightning address server. */
 export const LNURL_TIMEOUT_MS = 15000;
 
+/** Longest wait for a relay to say who runs it, when that only has to confirm a named recipient. */
+export const ADMIN_TIMEOUT_MS = 5000;
+
 /** Longest wait for the zapped article itself, whose newest version we look for. */
 export const ADDRESS_TIMEOUT_MS = 3000;
 

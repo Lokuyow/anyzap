@@ -1,5 +1,6 @@
 import { PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
+import { shortenEnd } from "./text.ts";
 import type { NostrEvent } from "./types.ts";
 
 export interface Profile {
@@ -15,6 +16,8 @@ type Listener = (profile: Profile) => void;
 const BATCH_DELAY_MS = 50;
 const WRITE_RELAY_DELAY_MS = 200;
 const FRESH_MS = 5 * 60 * 1000;
+/** Anyone can publish a name of any length. It also ends up in tooltips and for screen readers. */
+const MAX_NAME_LENGTH = 200;
 /** An author can list any number of relays, so limit what one list can make us open. */
 const MAX_WRITE_RELAYS_PER_AUTHOR = 5;
 const MAX_WRITE_RELAYS_PER_BATCH = 12;
@@ -38,8 +41,9 @@ export function parseProfile(event: NostrEvent): Profile {
     const value = data[key];
     return typeof value === "string" && value.trim() ? value.trim() : undefined;
   };
+  const name = text("display_name") ?? text("name");
   return {
-    name: text("display_name") ?? text("name"),
+    name: name && shortenEnd(name.replace(/\s+/g, " "), MAX_NAME_LENGTH),
     picture: text("picture"),
     nip05: text("nip05"),
     lud16: text("lud16"),

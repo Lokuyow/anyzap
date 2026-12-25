@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { npubEncode } from "nostr-tools/nip19";
+import { naddrEncode, neventEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
@@ -150,13 +150,130 @@ test("follows changes to the element, and takes its text for the button", async 
   await page.locator(".zap-list-item").waitFor();
 });
 
-test("zaps a relay to the person that the page names, without a question", async () => {
+test("zaps a relay's administrator without a question, if the page names them", async () => {
   const w = world([zap(50_000, RELAY)]);
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
   const page = await w.page(browser, element(`target="wss://Relay.test/" to="${npub}"`));
   await page.getByText("50 sats").waitFor();
   await page.locator(".zap-button").click();
   await pay21(page);
+  assert.equal(await page.getByRole("checkbox").count(), 0);
+  assert.equal(await page.getByText("Whoever placed this button").count(), 0);
   assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", RELAY]]]);
+});
+
+const doubtful = {
+  "is not the administrator": [{ pubkey: bob.pubkey }, "リレーが公開している管理者とは別の人に届きます"],
+  "can't be compared, as the relay names nobody": [{ name: "No contact" }, "管理者かどうかを確かめられませんでした"],
+  "can't be compared, as the relay is out of reach": [undefined, "管理者かどうかを確かめられませんでした"],
+} as const;
+for (const [index, [name, [document, message]]] of Object.entries(doubtful).entries()) {
+  test(`asks before it zaps a relay to somebody who ${name}`, async () => {
+    const w = world([zap(50_000, RELAY)]);
+    if (document) w.documents["https://relay.test/"] = document;
+    const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`), { locale: "ja-JP", mobile: true });
+    await page.locator(".zap-button").click();
+    await page.locator(".consent").getByText(message).waitFor();
+    await page.getByText("alice@good.wallet.test").waitFor();
+    await page.getByRole("button", { name: "21", exact: true }).click();
+    const submit = page.locator(".send-view .primary-button");
+    assert.ok(await submit.isDisabled());
+    await page.getByPlaceholder("コメント").press("Enter");
+    assert.equal(w.orders.length, 0);
+    // One warning is enough.
+    assert.equal(await page.getByText("このボタンを置いた人が決めています").count(), 0);
+    await shoot(page, `28-relay-doubt-${index}`);
+    await page.getByLabel("このアカウントに送る").check();
+    await submit.click();
+    await page.locator(".invoice-view").waitFor();
+    assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", RELAY]]]);
+  });
+}
+
+test("waits for a slow relay to name its administrator, but shows its Zaps meanwhile", async () => {
+  const w = world([zap(50_000, RELAY)]);
+  w.documents["https://relay.test/"] = { pubkey: bob.pubkey };
+  w.documentDelayMs = 1500;
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
+  await page.locator(".supporters").click();
+  await page.locator(".dialog-zap-list").getByText("50 sats").waitFor();
+  await page.locator(".footer .primary-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "21", exact: true }).click();
+  const submit = page.locator(".send-view .primary-button");
+  assert.equal(await submit.innerText(), "Checking the recipient...");
+  assert.ok(await submit.isDisabled());
+  await page.getByPlaceholder("Comment").press("Enter");
+  assert.equal(w.orders.length, 0);
+  await page.getByText("somebody other than the administrator").waitFor();
+  assert.equal(await submit.innerText(), "Zap 21 sats");
+  assert.ok(await submit.isDisabled());
+  await page.getByLabel("Zap this account").check();
+  assert.ok(await submit.isEnabled());
+});
+
+test("a heading of the page's own can't hide which relay is zapped", async () => {
+  const w = world();
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}" heading="Zap relay.famous.example"`), { mobile: true });
+  await page.locator(".zap-button").click();
+  await page.locator("dialog").getByText("To relay.test", { exact: true }).waitFor();
+  await shoot(page, "33-heading");
+});
+
+test("a relay that never answers can still be zapped, once that is confirmed", async () => {
+  const w = world();
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  w.documentDelayMs = 20_000;
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
+  await page.locator(".zap-button").click();
+  await page.getByText("couldn't be checked whether this account runs the relay").waitFor();
+  await page.getByLabel("Zap this account").check();
+  await pay21(page);
+  assert.equal(w.orders.length, 1);
+});
+
+test("says that whoever placed the button chose the recipient, unless that is the owner", async () => {
+  const NOTE = "Whoever placed this button chose the recipient";
+  const w = world();
+  const post = sign(alice, { kind: 1, content: "A post" });
+  const other = sign(carol, { kind: 1, content: "Somebody else's post" });
+  const shared = sign(carol, { kind: 1, content: "For Alice", tags: [["zap", alice.pubkey, "", "1"]] });
+  const article = sign(alice, { kind: 30023, content: "An article", tags: [["d", "x"]] });
+  const elsewhere = sign(alice, { kind: 1, content: "Only on Alice's own relay" });
+  // A relay can send anything, but only a valid signature shows who wrote it.
+  const forged = { ...sign(carol, { kind: 1, content: "Not by Alice" }), pubkey: alice.pubkey };
+  w.relays[ONE]!.events.push(post, other, shared, article, forged);
+  w.relays["wss://purplepag.es"]!.events.push(sign(alice, { kind: 10002, tags: [["r", "wss://home.test"]] }));
+  w.relays["wss://home.test"] = { events: [elsewhere] };
+  const event = ({ id }: { id: string }, author?: string) => neventEncode({ id, author });
+  const cases: Array<[string, string, boolean]> = [
+    ["a web page", "page", true],
+    ["somebody else's account", npubEncode(carol.pubkey), true],
+    ["somebody else's post", event(other), true],
+    // The identifier can name any author, so it proves nothing.
+    ["somebody else's post under a wrong name", event(other, alice.pubkey), true],
+    ["a post with a forged author", event(forged), true],
+    ["a post that isn't found", event({ id: "ab".repeat(32) }), true],
+    ["the account itself", npub, false],
+    ["the author's post", event(post), false],
+    ["the author's post on the author's own relay", event(elsewhere, alice.pubkey), false],
+    ["the receiver whom a post names", event(shared), false],
+    ["the author's article", naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "x" }), false],
+  ];
+  for (const [name, id, isShown] of cases) {
+    const page = await w.page(browser, element(`target="${id}" to="${npub}"`));
+    await page.locator(".zap-button").click();
+    await pay21(page);
+    assert.equal(await page.getByRole("checkbox").count(), 0, name);
+    assert.equal(await page.getByText(NOTE).count(), isShown ? 1 : 0, name);
+    await page.context().close();
+  }
+  // Without "to", the page chose nobody.
+  const page = await w.page(browser, element(`target="${event(other)}"`));
+  await page.locator(".zap-button").click();
+  await page.locator(".error").getByText("profile").waitFor();
+  assert.equal(await page.getByText(NOTE).count(), 0);
 });
 
 test("zaps a relay's contact only after the person has agreed to them", async () => {

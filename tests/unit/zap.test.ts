@@ -33,6 +33,10 @@ test("reads the amount of an invoice", () => {
   assert.equal(invoiceMsats("lnbc11pvjluez"), 100_000_000_000);
   assert.equal(invoiceMsats("lnbc1pvjluezsp5zyg3zyg3"), undefined);
   assert.equal(invoiceMsats("lntb20m1pvjluez"), undefined);
+  // More than all the bitcoin there is.
+  assert.equal(invoiceMsats("lnbc210000001pvjluez"), 2_100_000_000_000_000_000);
+  assert.equal(invoiceMsats("lnbc210000011pvjluez"), undefined);
+  assert.equal(invoiceMsats(`lnbc${"9".repeat(300)}1pvjluez`), undefined);
 });
 
 test("reads every supported identifier", () => {
@@ -152,6 +156,15 @@ const lnurlAnswer = {
   maxSendable: 100_000_000,
   commentAllowed: 5,
 };
+
+test("shows both ends of a very long address, and asks the right server", () => {
+  const long = payEndpoint({ lud16: `${"a".repeat(300)}@wallet.test` })!;
+  assert.match(long.label, /^a+…a+@wallet\.test$/);
+  assert.equal(long.label.length, 90);
+  assert.equal(long.url, `https://wallet.test/.well-known/lnurlp/${"a".repeat(300)}`);
+  const npubAddress = `${npubEncode(alice.pubkey)}@npub.cash`;
+  assert.equal(payEndpoint({ lud16: npubAddress })!.label, npubAddress);
+});
 
 test("refuses a wallet without Zap support or with an unsafe callback", async () => {
   mockFetch({ ...lnurlAnswer, allowsNostr: false });

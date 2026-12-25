@@ -108,6 +108,16 @@ header {
   }
 }
 
+.zapped-address {
+  margin: 0 16px;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .close-button,
 .back-button {
   position: absolute;
@@ -339,6 +349,9 @@ time {
   padding: 2px 8px;
   border-radius: 0 0 6px 6px;
   font-size: 0.9375rem;
+  /* Holds the longest comment that this form takes. Longer ones from elsewhere scroll. */
+  max-height: 340px;
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -476,7 +489,11 @@ time {
 }
 
 .recipient-name {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   color: inherit;
   font-size: 1.1rem;
   font-weight: 600;
@@ -525,7 +542,7 @@ select {
   background: #fff;
 }
 
-.contact {
+.consent {
   padding: 10px 12px;
   border: 1px solid #d97706;
   border-radius: 8px;
@@ -566,6 +583,7 @@ select {
 .error {
   color: var(--error);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 
   &:empty {
     display: none;

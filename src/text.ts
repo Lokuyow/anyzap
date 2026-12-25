@@ -1,4 +1,5 @@
 import { ZapError, type ZapErrorCode } from "./lnurl.ts";
+import type { Doubt } from "./recipient.ts";
 
 export type Language = "en" | "ja";
 
@@ -30,8 +31,15 @@ const en = {
   noExtension: "No Nostr extension was found, so this Zap will be anonymous.",
   split: (count: number) =>
     `This post asks to split Zaps between ${count} people. This Zap will go to the author alone.`,
-  contact:
-    "The relay names this account as its contact. That may not be where its operator wants to receive money, so check who it is first.",
+  doubts: {
+    contact:
+      "The relay names this account as its contact. That may not be where its operator wants to receive money, so check who it is first.",
+    otherAdmin:
+      "This Zap goes to somebody other than the administrator that the relay names. Check who it is first.",
+    unknownAdmin: "It couldn't be checked whether this account runs the relay. Check who it is first.",
+    chosen: "Whoever placed this button chose the recipient, who may not be the owner of what you are zapping.",
+  } satisfies Record<Doubt, string>,
+  checkingRecipient: "Checking the recipient...",
   confirmContact: "Zap this account",
   gettingInvoice: "Getting an invoice...",
   wholeSats: "Enter a whole number of sats.",
@@ -97,8 +105,14 @@ const ja: Text = {
   publicAnonymous: "名前は出ません。金額とコメントは誰でも見られます。",
   noExtension: "Nostrの拡張機能が見つからないため、匿名のZapになります。",
   split: (count) => `この投稿はZapを${count}人で分ける設定ですが、このZapは投稿者だけに届きます。`,
-  contact:
-    "リレーが連絡先として公開しているアカウントです。運営者の受取口とは限らないので、先に誰のアカウントかを確かめてください。",
+  doubts: {
+    contact:
+      "リレーが連絡先として公開しているアカウントです。運営者の受取口とは限らないので、先に誰のアカウントかを確かめてください。",
+    otherAdmin: "このZapは、リレーが公開している管理者とは別の人に届きます。先に誰のアカウントかを確かめてください。",
+    unknownAdmin: "このアカウントがリレーの管理者かどうかを確かめられませんでした。先に誰のアカウントかを確かめてください。",
+    chosen: "受け取る人は、このボタンを置いた人が決めています。宛先の持ち主とは限りません。",
+  },
+  checkingRecipient: "受取人を確認中...",
   confirmContact: "このアカウントに送る",
   gettingInvoice: "インボイスを取得中...",
   wholeSats: "satsを整数で入力してください。",
@@ -148,6 +162,17 @@ export function pickLanguage(requested: string | undefined): Language {
 }
 
 export const textFor = (language: Language): Text => texts[language];
+
+/** Cuts a text without cutting an emoji in two. */
+export function shortenEnd(text: string, maximum: number): string {
+  if (text.length <= maximum) return text;
+  const characters = [...text];
+  return characters.length > maximum ? `${characters.slice(0, maximum - 1).join("")}…` : text;
+}
+
+/** Leaves out the middle of a very long address, because its end says whose it is. */
+export const shortenMiddle = (address: string, maximum: number, end: number): string =>
+  address.length > maximum ? `${address.slice(0, maximum - end - 1)}…${address.slice(-end)}` : address;
 
 /** Says what went wrong, with the wallet's own words if it gave any. */
 export function explain(error: unknown, text: Text): string {
