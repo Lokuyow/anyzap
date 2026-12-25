@@ -65,10 +65,10 @@ test("makes code, a preview and a link from an account alone", async () => {
   await page.getByText("Nostrのアカウントです。").waitFor();
   await page.getByText("任意", { exact: true }).waitFor();
   await page.getByText("Zapを受け取れます。").waitFor();
-  // The account's own relays are added to the usual ones, but not those it only writes to.
-  await page.locator("pre").getByText(INBOX).waitFor();
-  assert.ok(!(await code(page)).includes("outbox"));
-  // Supporters load when they come into view.
+  // The account can change its relays later, so the code names none.
+  assert.doesNotMatch(await code(page), /relays|wss:/);
+  assert.doesNotMatch(await link(page), /relays|wss:/);
+  // Supporters load when they come into view. One is only on the relay that the account reads from.
   await page.locator(".stage").scrollIntoViewIfNeeded();
   await page.locator(".stage .chip").nth(2).waitFor();
 
@@ -134,7 +134,7 @@ test("asks who receives the Zaps of a web page, and covers every article with on
   assert.ok(await question.getByLabel("上に入れたアカウント").isChecked());
   await page.getByLabel("コードを貼ったそれぞれのページ").check();
   assert.match(await code(page), new RegExp(`target="page"\n  to="${npub}"`));
-  assert.match(await link(page), new RegExp(`#target=${npub}(&relays.*)?$`));
+  assert.match(await link(page), new RegExp(`#target=${npub}$`));
 });
 
 test("takes the recipient first and the target second", async () => {

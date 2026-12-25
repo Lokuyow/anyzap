@@ -11,7 +11,10 @@ export interface ZapDialogOptions {
    * the contact of the relay.
    */
   to?: string;
-  /** Relays that Zap receipts are read from and that new receipts are requested on. */
+  /**
+   * The only relays that Zap receipts are read from and that new receipts are requested on. By
+   * default the relays that the recipient reads from (NIP-65) and a few usual ones.
+   */
   relays?: string[];
   /** Heading of the dialog. By default the shortened target. */
   heading?: string;

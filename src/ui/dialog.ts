@@ -2,8 +2,10 @@ import { npubEncode } from "nostr-tools/nip19";
 import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
 import { h, setAccent } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
+import { receiptRelays } from "../inbox.ts";
 import { requestInvoice } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
+import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
 import { ReferenceLoader } from "../references.ts";
 import { cleanRelays } from "../relay.ts";
@@ -34,6 +36,8 @@ export class ZapDialog implements ZapDialogHandle {
 
   readonly #text: Text;
   readonly #relays: string[];
+  /** Where the receipt of a new Zap is requested. */
+  #receiptRelays: Promise<string[]>;
   readonly #feed: ZapFeed;
   readonly #recipient: Recipient;
   readonly #list: ListView;
@@ -57,16 +61,18 @@ export class ZapDialog implements ZapDialogHandle {
     const target = resolveTarget(options.target, recipient);
     const configured = cleanRelays(options.relays ?? []);
     this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
+    this.#receiptRelays = Promise.resolve(this.#relays);
 
     this.#feed = new ZapFeed(client, target, this.#relays, (receipt) => {
       this.#onReceipt(receipt);
       onReceipt?.(receipt);
     });
+    const references = about.type === "profile" ? new ReferenceLoader(client, this.#relays, signal) : undefined;
     this.#list = new ListView({
       feed: this.#feed,
       profiles,
       relays: this.#relays,
-      references: about.type === "profile" ? new ReferenceLoader(client, this.#relays, signal) : undefined,
+      references,
       amountColors: options.amountColors ?? true,
       text,
       language,
@@ -93,6 +99,14 @@ export class ZapDialog implements ZapDialogHandle {
         onProvider: (provider, pubkey) => {
           this.#send.setProvider(provider);
           this.#list.setPayee(provider && { pubkey, signer: provider.nostrPubkey });
+        },
+        onRelayList: (list, pubkey) => {
+          // Relays that the page names are the only ones to use.
+          if (configured.length > 0) return;
+          const inbox = readRelays(list);
+          this.#receiptRelays = receiptRelays(client, pubkey, inbox, signal);
+          if (this.#feed.addRelays(inbox)) this.#list.resume();
+          references?.addRelays(writeRelays(list));
         },
         onSplit: (count) => this.#send.showSplit(count),
         onDoubt: (doubt) => this.#send.setDoubt(doubt === "chosen" && recipientNote.isShownByPage ? undefined : doubt),
@@ -220,6 +234,7 @@ export class ZapDialog implements ZapDialogHandle {
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
       const { target, pubkey, provider } = await this.#recipient.settled();
+      const relays = await this.#receiptRelays;
       if (abandoned()) return;
       const template = buildZapRequest({
         target,
@@ -227,7 +242,7 @@ export class ZapDialog implements ZapDialogHandle {
         kind: this.#recipient.event?.kind ?? target.kind,
         msats,
         comment,
-        relays: this.#relays,
+        relays,
         lnurl: provider.lnurl,
       });
       const request = anonymous ? signAnonymously(template) : await signWithExtension(template);

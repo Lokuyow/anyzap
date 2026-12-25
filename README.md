@@ -43,7 +43,7 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | --- | --- |
 | `target` | What to zap and view: an npub, nprofile, note, nevent or naddr, the `https://` address of a web page, `page` for the page being viewed, or the `wss://` address of a relay. |
 | `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. The account can be somebody else's: see [who receives the Zaps](#who-receives-the-zaps). |
-| `relays` | (Optional) Comma-separated relays. Received Zaps are read from them, and the receipts of new Zaps are requested on them. |
+| `relays` | (Optional) Comma-separated relays, which are then the only ones that receipts are read from and requested on. Without this, the widget goes by the recipient's own relay list: see [which relays are used](#which-relays-are-used). |
 | `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
 | `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |
 | `heading` | (Optional) Heading of the dialog. By default the shortened target. For a web page or relay, the form still says its address. |
@@ -62,7 +62,7 @@ npm i anyzap
 import "anyzap"; // makes the elements on the page work
 
 import { openZapDialog } from "anyzap";
-openZapDialog({ target: "npub1...", relays: ["wss://relay.damus.io"], view: "send" });
+openZapDialog({ target: "npub1...", view: "send" });
 
 document.querySelector("any-zap").open("send");
 ```
@@ -90,9 +90,19 @@ Anyone can make a button, also one whose Zaps go to somebody else. A recipient o
 - **A relay with `to`** is asked for the `pubkey` in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). If that is somebody else, or if the relay names nobody or doesn't answer within 5 seconds, the form says so, and the visitor has to confirm the recipient before sending.
 - **A relay without `to`:** the Zap goes to that `pubkey`. A contact isn't necessarily who takes the money, so the visitor has to confirm it here too.
 
+### Which relays are used
+
+Zap receipts live on relays, and the recipient's wallet publishes them where the Zap request says. Each time it opens, the widget looks up the recipient's newest relay list (kind 10002, [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)). So a recipient can change relays without anybody changing a button.
+
+- **A new receipt** is requested on the first four relays that the recipient reads from. A wallet may not be allowed to write to any of them, so one of the usual relays is added if it isn't among them.
+- **The list of Zaps** is read from the same four and from the usual relays, `relay.damus.io`, `nos.lol` and `relay.ditto.pub`. What the usual ones have is shown without waiting for the relay list.
+- **The usual relays alone** are used if the recipient has no relay list, if it names no public relay to read from, or if none of those answers within 3 seconds.
+- **The recipient** is whoever gets the money: `to`, or else the account, the author of the post or the receiver it names, or the relay's contact.
+- **The relay list itself** is looked up on fixed relays: `purplepag.es`, `directory.yabu.me`, `relay.ditto.pub` and `relay.damus.io`.
+
 ### What visitors' browsers connect to
 
-The relays, the profile relays, a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+The relays above, the relays that the people shown write to (for their profiles), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
 
 ### Links from the setup page
 

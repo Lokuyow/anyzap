@@ -18,7 +18,7 @@ const MAX_EXCERPT_LENGTH = 300;
 /** Looks up the events that were zapped, several at a time. */
 export class ReferenceLoader {
   readonly #client: RelayClient;
-  readonly #relays: string[];
+  #relays: string[];
   readonly #signal: AbortSignal;
   readonly #newest = new Map<string, NostrEvent>();
   readonly #listeners = new Map<string, Array<(reference: Reference) => void>>();
@@ -49,14 +49,27 @@ export class ReferenceLoader {
     this.#queue.add(key);
   }
 
+  /** Looks on these relays too, also for what hasn't been found so far. */
+  addRelays(relays: string[]): void {
+    const added = relays.filter((relay) => !this.#relays.includes(relay));
+    if (added.length === 0 || this.#signal.aborted) return;
+    this.#relays = [...this.#relays, ...added];
+    const missing = [...this.#listeners.keys()].filter((key) => !this.#newest.has(key) && !this.#queue.has(key));
+    this.#request(missing, added);
+  }
+
   #flush(): void {
     const keys = [...this.#queue];
     this.#queue.clear();
+    this.#request(keys, this.#relays);
+  }
+
+  #request(keys: string[], relays: string[]): void {
     const options = { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#signal };
 
     const ids = keys.filter((key) => /^[0-9a-f]{64}$/.test(key));
     if (ids.length > 0) {
-      void this.#client.collect(this.#relays, { ids }, (event) => this.#offer(event.id, event), options);
+      void this.#client.collect(relays, { ids }, (event) => this.#offer(event.id, event), options);
     }
 
     const addresses = keys.map((key) => key.match(/^(\d+):([0-9a-f]{64}):(.*)$/s)).filter((match) => match !== null);
@@ -66,7 +79,7 @@ export class ReferenceLoader {
       const filter = { kinds: column(1).map(Number), authors: column(2), "#d": column(3) };
       const offer = (event: NostrEvent) =>
         this.#offer(`${event.kind}:${event.pubkey}:${tagValue(event, "d") ?? ""}`, event);
-      void this.#client.collect(this.#relays, filter, offer, options);
+      void this.#client.collect(relays, filter, offer, options);
     }
   }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PROFILE_RELAYS } from "../../src/config.ts";
-import { parseProfile, ProfileStore, supersedes, writeRelays } from "../../src/profiles.ts";
+import { parseProfile, ProfileStore, readRelays, supersedes, writeRelays } from "../../src/profiles.ts";
 import { person, profileEvent, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
@@ -89,4 +89,33 @@ test("takes only public wss relays from a relay list, and not too many", () => {
   assert.equal(relays[0], "wss://a.example.com");
   assert.equal(relays[1], "wss://r0.example.com");
   assert.equal(relays.length, 5);
+});
+
+test("tells of the relay list, and of a newer one that only the author's own relay has", async () => {
+  const alice = person();
+  const list = (relay: string, created_at: number) =>
+    sign(alice, { kind: 10002, created_at, tags: [["r", relay], ["r", "wss://home.example.com", "write"]] });
+  const { client } = fakeClient({
+    [fast]: { events: [list("wss://b.example.com", 2000)] },
+    [slow]: { events: [list("wss://a.example.com", 1000)], delayMs: 30 },
+    "wss://home.example.com": { events: [list("wss://c.example.com", 3000)] },
+  });
+  const store = new ProfileStore(client);
+  const seen: string[][] = [];
+  const unwatch = store.watchRelayList(alice.pubkey, (event) => seen.push(readRelays(event)));
+  await store.load(alice.pubkey, []);
+  assert.deepEqual(seen, [["wss://b.example.com"], ["wss://c.example.com"]]);
+  unwatch();
+  // Whoever asks later hears of the newest at once.
+  store.watchRelayList(alice.pubkey, (event) => seen.push(readRelays(event)));
+  assert.equal(seen.length, 3);
+});
+
+test("reads a list as NIP-65 says: without a mark it is for both", () => {
+  const tags = [["r", "wss://both.example.com"], ["r", "wss://in.example.com", "read"], ["r", "wss://out.example.com", "write"]];
+  const list = sign(person(), { kind: 10002, tags });
+  assert.deepEqual(readRelays(list), ["wss://both.example.com", "wss://in.example.com"]);
+  assert.deepEqual(writeRelays(list), ["wss://both.example.com", "wss://out.example.com"]);
+  const many = Array.from({ length: 20 }, (_, index) => ["r", `wss://r${index}.example.com`]);
+  assert.equal(readRelays(sign(person(), { kind: 10002, tags: many })).length, 4);
 });

@@ -3,6 +3,7 @@ import { AMOUNT_CLASSES, DEFAULT_RELAYS, MAX_SUPPORTERS } from "../config.ts";
 import { formatSats, h, setAccent } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
+import { readRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
 import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
@@ -81,6 +82,8 @@ class Supporters {
   readonly #receipts: ZapReceipt[] = [];
   readonly #chips = new Map<string, HTMLElement>();
   readonly #relays: string[];
+  /** The page names the relays, so no others are used. */
+  readonly #hasOwnRelays: boolean;
   #payee: Payee | undefined;
 
   constructor(host: HTMLElement, root: ShadowRoot, options: ZapDialogOptions) {
@@ -88,7 +91,8 @@ class Supporters {
     const language = pickLanguage(options.lang);
     this.#text = textFor(language);
     const configured = cleanRelays(options.relays ?? []);
-    this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
+    this.#hasOwnRelays = configured.length > 0;
+    this.#relays = this.#hasOwnRelays ? configured : DEFAULT_RELAYS;
 
     this.#list = h("button", { type: "button", class: "supporters", hidden: true, onclick: () => void this.open("list") });
     const buttonOnly = host.getAttribute("show") === "button";
@@ -138,6 +142,9 @@ class Supporters {
     const recipient = to ? parseNpub(to) : undefined;
     const target = resolveTarget(input, recipient);
 
+    const feed = new ZapFeed(client, target, this.#relays, (receipt) => this.#add(receipt));
+    signal.addEventListener("abort", () => feed.close());
+
     new Recipient({
       client,
       profiles,
@@ -152,11 +159,12 @@ class Supporters {
           this.#payee = { pubkey, signer: provider.nostrPubkey };
           this.#render();
         },
+        onRelayList: (list) => {
+          if (!this.#hasOwnRelays) feed.addRelays(readRelays(list));
+        },
       },
     });
 
-    const feed = new ZapFeed(client, target, this.#relays, (receipt) => this.#add(receipt));
-    signal.addEventListener("abort", () => feed.close());
     // If this fails, there is nobody to show. The dialog says why.
     feed.loadMore().catch(() => {});
   }

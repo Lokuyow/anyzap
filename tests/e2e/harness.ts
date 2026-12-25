@@ -32,6 +32,9 @@ export class World {
   documentDelayMs = 0;
   /** The Zap requests that the wallet got, with the invoice it made for each. */
   readonly orders: Array<{ host: string; request: NostrEvent; invoice: string }> = [];
+  /** What the relays were asked, and how often each was connected to. */
+  readonly asked: Array<{ relay: string; filters: Filter[] }> = [];
+  readonly connections: Record<string, number> = {};
   readonly #open = new Set<{ url: string; id: string; filters: Filter[]; socket: WebSocketRoute }>();
 
   constructor(wallet: Person, relays: Record<string, TestRelay>) {
@@ -125,6 +128,7 @@ export class World {
   #serve(socket: WebSocketRoute): void {
     const url = new URL(socket.url()).origin;
     const relay = this.relays[url];
+    this.connections[url] = (this.connections[url] ?? 0) + 1;
     if (!relay || relay.down) {
       void socket.close();
       return;
@@ -134,6 +138,7 @@ export class World {
       if (type === "CLOSE") {
         for (const entry of this.#open) if (entry.id === id && entry.socket === socket) this.#open.delete(entry);
       }
+      if (type === "REQ") this.asked.push({ relay: url, filters });
       if (type !== "REQ" || relay.silent) return;
       this.#open.add({ url, id, filters, socket });
       setTimeout(() => {

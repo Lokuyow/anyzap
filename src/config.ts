@@ -1,4 +1,7 @@
-/** Relays used for Zap receipts when a button names none. */
+/**
+ * Relays that Zap receipts are always looked for on, next to those that the recipient reads from.
+ * A button that names relays of its own uses only those.
+ */
 export const DEFAULT_RELAYS = [
   "wss://relay.damus.io",
   "wss://nos.lol",
@@ -30,6 +33,9 @@ export const ADMIN_TIMEOUT_MS = 5000;
 
 /** Longest wait for the zapped article itself, whose newest version we look for. */
 export const ADDRESS_TIMEOUT_MS = 3000;
+
+/** Longest wait for one of the relays that the recipient reads from, before a Zap goes without them. */
+export const INBOX_TIMEOUT_MS = 3000;
 
 /** How often the live subscription is renewed while an invoice is on screen. */
 export const PAYMENT_REFRESH_MS = 10000;

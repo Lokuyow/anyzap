@@ -53,3 +53,80 @@ test("counts a payment once, though the wallet published two receipts, and drops
   const seen = await readAll({ "wss://one.test": { events: [first, again, forged, recent, ...future] } });
   assert.deepEqual([...seen].sort(), [again.id, forged.id, recent.id].sort());
 });
+
+test("relays that are added later catch up, without gaps or doubles", async () => {
+  const usual = Array.from({ length: PAGE_SIZE * 3 }, (_, index) => zapAt(3000 - index * 10));
+  const inbox = Array.from({ length: PAGE_SIZE * 5 + 3 }, (_, index) => zapAt(3005 - index * 5));
+  const { client } = fakeClient({
+    "wss://usual.test": { events: [...usual, ...inbox.slice(0, 7)] },
+    "wss://inbox.test": { events: [...inbox, ...usual.slice(3, 9)], delayMs: 5 },
+  });
+  const seen: number[] = [];
+  const feed = new ZapFeed(client, target, ["wss://usual.test"], ({ createdAt }) => seen.push(createdAt));
+  assert.equal(await feed.loadMore(), "more");
+  assert.equal(await feed.loadMore(), "more");
+  const reached = Math.min(...seen);
+  assert.equal(feed.addRelays(["wss://inbox.test", "wss://usual.test"]), true);
+  assert.equal(feed.addRelays(["wss://inbox.test"]), false);
+  assert.equal(await feed.loadMore(), "more");
+  // Everything down to where the list had been is there now, before anyone scrolls further.
+  const all = [...usual, ...inbox].map(({ created_at }) => created_at);
+  for (const date of all.filter((date) => date > reached)) assert.ok(seen.includes(date), String(date));
+  while ((await feed.loadMore()) === "more");
+  assert.deepEqual([...seen].sort(), [...all].sort());
+});
+
+test("doesn't wait for a slow relay to show what the added ones have", async () => {
+  const { client } = fakeClient({
+    "wss://slow.test": { events: [zapAt(100)], delayMs: 200 },
+    "wss://inbox.test": { events: [zapAt(200)] },
+  });
+  const seen: number[] = [];
+  const feed = new ZapFeed(client, target, ["wss://slow.test"], ({ createdAt }) => seen.push(createdAt));
+  const loading = feed.loadMore();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  feed.addRelays(["wss://inbox.test"]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(seen, [200]);
+  assert.equal(await loading, "end");
+  assert.deepEqual(seen, [200, 100]);
+});
+
+test("leaves relays out that never answer, unless all of them are silent", async () => {
+  const relays: Record<string, { events: NostrEvent[] }> = { "wss://up.test": { events: [zapAt(100)] } };
+  const { client } = fakeClient(relays);
+  const read = async (first: string, later: string) => {
+    const feed = new ZapFeed(client, target, [first], () => {});
+    const early = await feed.loadMore();
+    feed.addRelays([later]);
+    return [early, await feed.loadMore()];
+  };
+  assert.deepEqual(await read("wss://up.test", "wss://gone.test"), ["end", "end"]);
+  assert.deepEqual(await read("wss://gone.test", "wss://up.test"), ["unreachable", "end"]);
+  assert.deepEqual(await read("wss://gone.test", "wss://away.test"), ["unreachable", "unreachable"]);
+});
+
+test("goes on with the other relays when some stop answering, but not when all do", async () => {
+  const dates = (from: number) => Array.from({ length: PAGE_SIZE * 2 + 1 }, (_, index) => zapAt(from - index * 10));
+  const relays: Record<string, { events: NostrEvent[] }> = {
+    "wss://usual.test": { events: dates(1000) },
+    "wss://inbox.test": { events: dates(1005) },
+  };
+  const { client } = fakeClient(relays);
+  const seen: number[] = [];
+  const feed = new ZapFeed(client, target, ["wss://usual.test"], ({ createdAt }) => seen.push(createdAt));
+  feed.addRelays(["wss://inbox.test"]);
+  assert.equal(await feed.loadMore(), "more");
+  const { "wss://usual.test": usual, "wss://inbox.test": inbox } = relays;
+  // Offline: nothing is given up.
+  delete relays["wss://usual.test"];
+  delete relays["wss://inbox.test"];
+  assert.equal(await feed.loadMore(), "unreachable");
+  relays["wss://usual.test"] = usual!;
+  relays["wss://inbox.test"] = inbox!;
+  assert.equal(await feed.loadMore(), "more");
+  delete relays["wss://inbox.test"];
+  while ((await feed.loadMore()) === "more");
+  for (const { created_at } of usual!.events) assert.ok(seen.includes(created_at), String(created_at));
+  assert.equal(new Set(seen).size, seen.length);
+});

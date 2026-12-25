@@ -1,16 +1,13 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "../config.ts";
+import { DEFAULT_RELAYS } from "../config.ts";
 import { h } from "../dom.ts";
 import { ZapError } from "../lnurl.ts";
-import { findRelayList, readRelays } from "../profiles.ts";
 import { Recipient, type Doubt } from "../recipient.ts";
 import { sharedStores } from "../shared.ts";
 import { parseNpub, resolveTarget, shorten } from "../target.ts";
 import { explain, type Text } from "../text.ts";
 import { avatar, setAvatar } from "../ui/avatar.ts";
 import type { SiteText } from "./text.ts";
-
-const EXTRA_RELAYS = 3;
 
 export interface PersonListener {
   /** The recipient was found, also if they can't receive Zaps. */
@@ -104,17 +101,4 @@ export class PersonCard {
     this.#status.className = `status ${tone}`;
     this.#status.textContent = message;
   }
-}
-
-/**
- * Relays for somebody's widget: the usual ones, and some of those where they look for what others
- * send them, since other apps have Zap receipts published there. Empty if the usual ones will do.
- */
-export async function relaysFor(pubkey: string, signal: AbortSignal): Promise<string[]> {
-  const list = await findRelayList(sharedStores().client, pubkey, [...PROFILE_RELAYS, ...DEFAULT_RELAYS], {
-    timeoutMs: RELAY_TIMEOUT_MS,
-    signal,
-  });
-  const extra = (list ? readRelays(list) : []).filter((relay) => !DEFAULT_RELAYS.includes(relay));
-  return extra.length > 0 ? [...DEFAULT_RELAYS, ...extra.slice(0, EXTRA_RELAYS)] : [];
 }
