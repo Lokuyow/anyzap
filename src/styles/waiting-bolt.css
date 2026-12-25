@@ -1,18 +1,18 @@
-/* The small bolt where no Zap has arrived yet. Its colors go with light and with dark. */
+/* The small bolt where no Zap has arrived yet. Its gray stands out from light and from dark. */
 
 .waiting-bolt {
   display: block;
   flex-shrink: 0;
 
   & .body {
-    fill: #ffb300;
-    stroke: #ffb300;
+    fill: #7f828a;
+    stroke: #7f828a;
     stroke-linejoin: round;
     stroke-width: 11;
   }
 
   & .face {
-    fill: #3d2b00;
+    fill: #fff;
     animation: look-around 6s ease-in-out var(--loops, infinite);
   }
 
@@ -23,7 +23,7 @@
 
   & .mouth {
     fill: none;
-    stroke: #3d2b00;
+    stroke: #fff;
     stroke-linecap: round;
     stroke-width: 1.6;
   }
