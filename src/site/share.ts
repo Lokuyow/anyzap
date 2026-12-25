@@ -17,8 +17,9 @@ export interface SharePage {
 }
 
 /**
- * The page that a shared link opens. Anybody can make a link, so it can't bring words of its own:
- * all names here come from the target and from the recipient's profile.
+ * The page that a shared link opens. Anybody can make a link, so the only words
+ * that it brings are those on the button. All names come from the target and from the recipient's
+ * profile, and are shown whatever the button says.
  */
 export function sharePage(language: Language, hash: string, home: URL): SharePage {
   const text = siteText(language);
@@ -47,9 +48,10 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
   });
   recipientNote.isShownByPage = true;
   const widget = document.createElement(TAG);
-  const attributes = toAttributes({ ...settings, perPage: false, show: "list", label: "" });
+  const attributes = toAttributes({ ...settings, perPage: false, show: "list" });
   for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
   widget.setAttribute("lang", language);
+  widget.textContent = settings.label ?? "";
 
   return {
     element: h(

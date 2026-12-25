@@ -83,6 +83,8 @@ test("makes code, a preview and a link from an account alone", async () => {
   await page.locator(".stage .card").nth(2).waitFor();
 
   await page.getByLabel("ボタンの文字").fill("応援する <3");
+  // The link was there before the text, and changes with it.
+  assert.equal(new URLSearchParams(new URL(await link(page)).hash.slice(1)).get("label"), "応援する <3");
   await page.getByLabel("ボタンの色").fill("#0a6b2d");
   assert.match(await code(page), /color="#0a6b2d">応援する &lt;3<\/any-zap>/);
   await page.locator(".stage any-zap[color]").getByText("応援する <3").waitFor();
@@ -380,12 +382,14 @@ test("a shared link opens the form only on a press, names the real recipient, an
 
 test("a shared link can't pass somebody else off as the recipient", async () => {
   const w = world();
-  const hash = `#target=https://redcross.test/donate&to=${npub}&title=Red%20Cross&label=Red%20Cross&name=Red%20Cross`;
+  const hash = `#target=https://redcross.test/donate&to=${npub}&title=Red%20Cross&name=Red%20Cross&label=${encodeURIComponent("<b>To the\u202e\nRed Cross</b>")}`;
   const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale: "ja-JP" });
   await page.getByText("リンクを作った人が決めています").waitFor();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
-  assert.equal(await page.getByText("Red Cross").count(), 0);
+  // A link can only bring the text of the button, which leaves the recipient and the warning in place.
+  assert.equal(await page.getByRole("button", { name: "<b>To the Red Cross</b>", exact: true }).count(), 1);
+  assert.equal(await page.getByText("Red Cross").count(), 1);
   await page.locator(".zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
   await page.locator("dialog").getByRole("button", { name: "100 satsを送る" }).and(page.locator(":enabled")).waitFor();
@@ -408,7 +412,7 @@ test("a shared link shows the target, the recipient and the button on a phone wi
   const long = { name: "寿".repeat(3000), lud16: `${"a".repeat(300)}@good.wallet.test` };
   w.relays["wss://purplepag.es"]!.events.push(profileEvent(bob, long, now() + 1));
   w.documents["https://relay.test/"] = { pubkey: carol.pubkey };
-  const links = [`https://example.com/${"long-".repeat(80)}`, "wss://relay.test"].map((id) => `#target=${id}&to=${npubEncode(bob.pubkey)}`);
+  const links = [`https://example.com/${"long-".repeat(80)}`, "wss://relay.test"].map((id) => `#target=${id}&to=${npubEncode(bob.pubkey)}&label=${"W".repeat(100)}`);
   for (const locale of ["ja-JP", "en-US"]) {
     for (const [i, hash] of links.entries()) {
       const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale, mobile: true });
@@ -416,6 +420,7 @@ test("a shared link shows the target, the recipient and the button on a phone wi
       await page.locator(".share > .note").waitFor();
       const box = (await page.locator(".share .zap-button").boundingBox())!;
       assert.ok(box.y + box.height <= 667, `${locale} ${hash.slice(0, 30)}: ${box.y + box.height}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await shoot(page, `31-share-long-${locale}-${i}`, false);
     }
   }
