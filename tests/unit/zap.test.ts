@@ -130,15 +130,16 @@ test("builds a request that follows NIP-57", () => {
 test("refuses what an extension changed, and never falls back to anonymous by itself", async () => {
   const template = { kind: 9734, created_at: 1, content: "hello", tags: [["amount", "1000"]] };
   window.nostr = { signEvent: async (event) => sign(bob, event) };
-  assert.equal((await signAsSender(template)).pubkey, bob.pubkey);
+  const { signal } = new AbortController();
+  assert.equal((await signAsSender(template, undefined, signal)).pubkey, bob.pubkey);
   // Whoever is logged in to the page goes first, and nobody else can sign for them.
   const account = { pubkey: carol.pubkey, signEvent: async () => sign(carol, template), waiting: () => undefined };
-  assert.equal((await signAsSender(template, account)).pubkey, carol.pubkey);
-  await assert.rejects(signAsSender(template, { ...account, pubkey: bob.pubkey }), { code: "notSigned" });
+  assert.equal((await signAsSender(template, account, signal)).pubkey, carol.pubkey);
+  await assert.rejects(signAsSender(template, { ...account, pubkey: bob.pubkey }, signal), { code: "notSigned" });
   window.nostr = { signEvent: async (event) => sign(bob, { ...event, content: "other" }) };
-  await assert.rejects(signAsSender(template), { code: "badSignature" });
+  await assert.rejects(signAsSender(template, undefined, signal), { code: "badSignature" });
   window.nostr = { signEvent: async () => Promise.reject(new Error("no")) };
-  await assert.rejects(signAsSender(template), { code: "notSigned" });
+  await assert.rejects(signAsSender(template, undefined, signal), { code: "notSigned" });
 });
 
 test("finds the pay endpoint in lud16 or lud06", () => {

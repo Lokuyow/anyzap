@@ -65,10 +65,14 @@ export function signAnonymously(template: EventTemplate): NostrEvent {
 }
 
 /** Signs with the account that is logged in to the page, or else with the sender's NIP-07 extension. */
-export async function signAsSender(template: EventTemplate, account?: Account): Promise<NostrEvent> {
+export async function signAsSender(
+  template: EventTemplate,
+  account: Account | undefined,
+  signal: AbortSignal,
+): Promise<NostrEvent> {
   let signed: NostrEvent | undefined;
   try {
-    signed = await (account ?? window.nostr)?.signEvent(template);
+    signed = await (account ? account.signEvent(template, signal) : window.nostr?.signEvent(template));
   } catch {
     // Most often the person declined.
   }

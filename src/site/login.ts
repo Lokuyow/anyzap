@@ -1,5 +1,5 @@
 import type { Keytten } from "keytten";
-import { currentAccount, setAccount } from "../account.ts";
+import { currentAccount, setAccount, type Account } from "../account.ts";
 import { h, httpUrl } from "../dom.ts";
 import { sharedStores } from "../shared.ts";
 import type { Language } from "../text.ts";
@@ -110,13 +110,19 @@ export class Login {
       },
     });
     if (old) await keytten.restore();
+    // As keytten.signEvent does it, but with the signal: once that is aborted, Nosskey isn't asked if
+    // it was still loading. A question that is on the screen already stays, and its answer is dropped.
+    const signEvent: Account["signEvent"] = async (event, signal) => {
+      await keytten.restore();
+      return (await keytten.core.createAuthService(signal).getEventSigner()).signEvent(event);
+    };
     this.#stop = keytten.session.subscribe(({ isAuthenticated, type, pubkey }) => {
       const wasLoggedIn = currentAccount() !== undefined;
       const waiting = () => {
         const { approveInApp, approveInNosskey } = siteText(this.#language);
         return type === "nip46" ? approveInApp : type === "nosskey" ? approveInNosskey : undefined;
       };
-      setAccount(isAuthenticated ? { pubkey, waiting, signEvent: (event) => keytten.signEvent(event) } : undefined);
+      setAccount(isAuthenticated ? { pubkey, waiting, signEvent } : undefined);
       if (isAuthenticated || wasLoggedIn) writeNote(isAuthenticated);
       this.#follow(isAuthenticated ? pubkey : undefined);
     });
