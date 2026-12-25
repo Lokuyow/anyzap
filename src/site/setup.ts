@@ -8,7 +8,7 @@ import { IdField } from "./field.ts";
 import { PersonCard } from "./person.ts";
 import type { Reading } from "./recognize.ts";
 import { pictureOf, sample } from "./sample.ts";
-import { toAttributes, toCode, toLink, type EmbedSettings, type Show } from "./settings.ts";
+import { cleanLabel, MAX_LABEL, toAttributes, toCode, toLink, type EmbedSettings, type Show } from "./settings.ts";
 import { siteText, type SiteText } from "./text.ts";
 
 const STANDARD_COLOR = "#0f0f0f";
@@ -32,7 +32,7 @@ export class SetupPage {
   readonly #color = h("input", { type: "color", value: STANDARD_COLOR });
   readonly #resetColor = h("button", { type: "button", class: "link-button", hidden: true });
   readonly #labelHint = h("span", { class: "hint" });
-  readonly #label = h("input", { type: "text", maxLength: 60 });
+  readonly #label = h("input", { type: "text", maxLength: MAX_LABEL });
 
   readonly #waiting: HTMLElement;
   readonly #result: HTMLElement;
@@ -277,7 +277,7 @@ export class SetupPage {
       color: this.#chosenColor,
       perPage: this.#perPage,
       show: this.#show,
-      label: this.#label.value.trim(),
+      label: cleanLabel(this.#label.value),
     };
   }
 
@@ -288,7 +288,7 @@ export class SetupPage {
 
     const { zap, zapShort } = textFor(this.#language);
     this.#showHint.textContent = this.#text.showHints[this.#show];
-    this.#labelHint.textContent = this.#text.labelHint(this.#show === "row" ? zapShort : zap);
+    this.#labelHint.textContent = this.#text.labelHint(this.#show === "row" ? zapShort : zap, MAX_LABEL);
     this.#resetColor.hidden = this.#chosenColor === undefined;
 
     const settings = this.#settings;
@@ -298,7 +298,7 @@ export class SetupPage {
     this.#previewHint.textContent = settings ? this.#text.previewHint : this.#text.sample;
     if (!settings) {
       this.#scopeNote.hidden = true;
-      this.#place.replaceChildren(sample(this.#show, this.#language, this.#label.value.trim(), this.#chosenColor));
+      this.#place.replaceChildren(sample(this.#show, this.#language, cleanLabel(this.#label.value), this.#chosenColor));
       return;
     }
     this.#scopeNote.hidden = !settings.perPage;
@@ -344,7 +344,8 @@ export class SetupPage {
     for (const [name, value] of Object.entries(attributes)) {
       if (widget.getAttribute(name) !== value) widget.setAttribute(name, value);
     }
-    if (widget.textContent !== settings.label) widget.textContent = settings.label;
+    const label = settings.label ?? "";
+    if (widget.textContent !== label) widget.textContent = label;
     if (!widget.isConnected) this.#place.replaceChildren(widget);
   }
 

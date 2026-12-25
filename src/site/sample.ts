@@ -27,7 +27,7 @@ const EXAMPLES: Record<Language, ReadonlyArray<readonly [sats: number, comment: 
 };
 
 /** What the widget looks like, with made-up Zaps by nobody. It says next to it that it is an example. */
-export function sample(show: Show, language: Language, label: string, color: string | undefined): HTMLElement {
+export function sample(show: Show, language: Language, label: string | undefined, color: string | undefined): HTMLElement {
   const text = textFor(language);
   const context: CardContext = {
     profiles: sharedStores().profiles,
