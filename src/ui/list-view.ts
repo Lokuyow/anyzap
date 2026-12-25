@@ -41,6 +41,9 @@ export class ListView {
   readonly #observer: IntersectionObserver;
   #payee: Payee | null | undefined;
   #failure = "";
+  #isLoading = false;
+  /** More relays were added while a page was on its way. */
+  #hasMoreRelays = false;
 
   readonly element = h("ul", { class: "dialog-zap-list", tabIndex: 0 }, this.#end);
 
@@ -59,6 +62,12 @@ export class ListView {
   /** Loads the newest Zaps, then older ones as the person scrolls. */
   start(): void {
     void this.#loadMore();
+  }
+
+  /** Goes on, even if the end was reached, because the feed has more relays to read. */
+  resume(): void {
+    if (this.#isLoading) this.#hasMoreRelays = true;
+    else void this.#loadMore();
   }
 
   add(receipt: ZapReceipt): void {
@@ -103,13 +112,18 @@ export class ListView {
   }
 
   async #loadMore(): Promise<void> {
+    if (this.#isLoading) return;
+    this.#isLoading = true;
+    this.#hasMoreRelays = false;
     this.#observer.unobserve(this.#end);
     this.#showEnd("loading");
     const result = await this.#options.feed.loadMore().catch((error: unknown) => {
       this.#failure = explain(error, this.#options.text);
       return "failed" as const;
     });
+    this.#isLoading = false;
     if (this.#options.signal.aborted) return;
+    if (this.#hasMoreRelays) return this.#loadMore();
 
     if (result === "more") {
       // Observing again reports at once if the end of the list is still in view.

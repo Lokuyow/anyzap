@@ -11,7 +11,7 @@ export interface Profile {
   lud06?: string;
 }
 
-type Listener = (profile: Profile) => void;
+type Listener<T> = (value: T) => void;
 
 const BATCH_DELAY_MS = 50;
 const WRITE_RELAY_DELAY_MS = 200;
@@ -21,6 +21,7 @@ const MAX_NAME_LENGTH = 200;
 /** An author can list any number of relays, so limit what one list can make us open. */
 const MAX_WRITE_RELAYS_PER_AUTHOR = 5;
 const MAX_WRITE_RELAYS_PER_BATCH = 12;
+const MAX_READ_RELAYS = 4;
 
 /** NIP-01: the newest replaceable event wins, and on a tie the lowest id. */
 export function supersedes(candidate: NostrEvent, current: NostrEvent | undefined): boolean {
@@ -56,7 +57,7 @@ export const writeRelays = (list: NostrEvent): string[] =>
   listedRelays(list, "read").slice(0, MAX_WRITE_RELAYS_PER_AUTHOR);
 
 /** The relays where an author looks for what others send them, such as Zap receipts. */
-export const readRelays = (list: NostrEvent): string[] => listedRelays(list, "write");
+export const readRelays = (list: NostrEvent): string[] => listedRelays(list, "write").slice(0, MAX_READ_RELAYS);
 
 const listedRelays = (list: NostrEvent, otherUse: "read" | "write"): string[] =>
   cleanRelays(
@@ -89,8 +90,26 @@ interface Batch {
   settled: Promise<void>;
 }
 
+/** Calls every listener of a key, and tells when nobody listens any more. */
+class Listeners<T> {
+  readonly #byKey = new Map<string, Set<Listener<T>>>();
+
+  add(key: string, listener: Listener<T>): () => void {
+    const listeners = this.#byKey.get(key) ?? new Set();
+    this.#byKey.set(key, listeners.add(listener));
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0 && this.#byKey.get(key) === listeners) this.#byKey.delete(key);
+    };
+  }
+
+  call(key: string, value: T): void {
+    for (const listener of [...(this.#byKey.get(key) ?? [])]) listener(value);
+  }
+}
+
 /**
- * Finds the newest kind 0 of each person.
+ * Finds the newest kind 0 of each person, and the newest list of their relays (kind 10002).
  *
  * Any relay can hold an old version, so the first answer is only shown, never trusted to be
  * the newest: every relay is heard out, the author's own write relays are asked as well, and
@@ -99,7 +118,9 @@ interface Batch {
 export class ProfileStore {
   readonly #client: RelayClient;
   readonly #newest = new Map<string, { event: NostrEvent; profile: Profile }>();
-  readonly #listeners = new Map<string, Set<Listener>>();
+  readonly #lists = new Map<string, NostrEvent>();
+  readonly #profileListeners = new Listeners<Profile>();
+  readonly #listListeners = new Listeners<NostrEvent>();
   readonly #loading = new Map<string, Promise<void>>();
   readonly #loadedAt = new Map<string, number>();
   #batch: Batch | undefined;
@@ -113,15 +134,19 @@ export class ProfileStore {
   }
 
   /** Calls back now if the profile is known, and again whenever a newer version arrives. */
-  watch(pubkey: string, listener: Listener): () => void {
-    const listeners = this.#listeners.get(pubkey) ?? new Set();
-    this.#listeners.set(pubkey, listeners.add(listener));
+  watch(pubkey: string, listener: Listener<Profile>): () => void {
+    const unwatch = this.#profileListeners.add(pubkey, listener);
     const known = this.get(pubkey);
     if (known) listener(known);
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0 && this.#listeners.get(pubkey) === listeners) this.#listeners.delete(pubkey);
-    };
+    return unwatch;
+  }
+
+  /** Does the same for the relay list, which `load` looks up along with the profile. */
+  watchRelayList(pubkey: string, listener: Listener<NostrEvent>): () => void {
+    const unwatch = this.#listListeners.add(pubkey, listener);
+    const known = this.#lists.get(pubkey);
+    if (known) listener(known);
+    return unwatch;
   }
 
   /**
@@ -155,7 +180,6 @@ export class ProfileStore {
   }
 
   async #query(authors: string[], relays: string[]): Promise<void> {
-    const relayLists = new Map<string, NostrEvent>();
     const asked = new Set<string>(); // "relay pubkey"
     const extraRelays = new Set<string>();
     const followUps: Promise<unknown>[] = [];
@@ -164,10 +188,11 @@ export class ProfileStore {
     const askWriteRelays = () => {
       timer = undefined;
       const authorsByRelay = new Map<string, string[]>();
-      for (const list of relayLists.values()) {
-        for (const relay of writeRelays(list)) {
-          if (relays.includes(relay) || asked.has(`${relay} ${list.pubkey}`)) continue;
-          authorsByRelay.set(relay, [...(authorsByRelay.get(relay) ?? []), list.pubkey]);
+      for (const author of authors) {
+        const list = this.#lists.get(author);
+        for (const relay of list ? writeRelays(list) : []) {
+          if (relays.includes(relay) || asked.has(`${relay} ${author}`)) continue;
+          authorsByRelay.set(relay, [...(authorsByRelay.get(relay) ?? []), author]);
         }
       }
       // Relays that cover the most people come first, in case the limit is reached.
@@ -177,7 +202,7 @@ export class ProfileStore {
         extraRelays.add(relay);
         for (const pubkey of pubkeys) asked.add(`${relay} ${pubkey}`);
         followUps.push(
-          this.#client.collect([relay], { kinds: [0], authors: pubkeys }, (event) => this.#offer(event), {
+          this.#client.collect([relay], { kinds: [0, 10002], authors: pubkeys }, (event) => this.#offer(event), {
             timeoutMs: RELAY_TIMEOUT_MS,
           }),
         );
@@ -188,28 +213,28 @@ export class ProfileStore {
       relays,
       { kinds: [0, 10002], authors },
       (event) => {
-        if (event.kind === 0) {
-          this.#offer(event);
-        } else if (event.kind === 10002 && supersedes(event, relayLists.get(event.pubkey))) {
-          relayLists.set(event.pubkey, event);
-          // Don't wait for the slowest relay before asking the write relays.
-          timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
-        }
+        this.#offer(event);
+        // Don't wait for the slowest relay before asking the write relays.
+        if (event.kind === 10002) timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
       },
       { timeoutMs: RELAY_TIMEOUT_MS },
     );
 
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      askWriteRelays();
-    }
+    clearTimeout(timer);
+    askWriteRelays();
     await Promise.all(followUps);
   }
 
   #offer(event: NostrEvent): void {
+    if (event.kind === 10002) {
+      if (!supersedes(event, this.#lists.get(event.pubkey))) return;
+      this.#lists.set(event.pubkey, event);
+      this.#listListeners.call(event.pubkey, event);
+      return;
+    }
     if (event.kind !== 0 || !supersedes(event, this.#newest.get(event.pubkey)?.event)) return;
     const profile = parseProfile(event);
     this.#newest.set(event.pubkey, { event, profile });
-    for (const listener of [...(this.#listeners.get(event.pubkey) ?? [])]) listener(profile);
+    this.#profileListeners.call(event.pubkey, profile);
   }
 }

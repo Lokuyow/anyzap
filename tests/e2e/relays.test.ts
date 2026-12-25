@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { noteEncode, npubEncode } from "nostr-tools/nip19";
+import type { Browser, Page } from "playwright";
+import { DEFAULT_RELAYS } from "../../src/config.ts";
+import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
+import { launch, World, type TestRelay } from "./harness.ts";
+
+const [DEFAULT] = DEFAULT_RELAYS as [string];
+const PROFILES = "wss://purplepag.es";
+const SLOW_PROFILES = "wss://directory.yabu.me";
+const IN = "wss://in.test";
+const BOTH = "wss://both.test";
+const OUT = "wss://out.test";
+
+const alice = person();
+const bob = person();
+const wallet = person();
+const npub = npubEncode(alice.pubkey);
+const post = sign(alice, { kind: 1, content: "Only on the relay that Alice writes to" });
+
+let browser: Browser;
+before(async () => {
+  browser = await launch();
+});
+after(() => browser.close());
+
+const zap = (msats: number, more: Partial<Parameters<typeof receipt>[0]> = {}) =>
+  receipt({ wallet, sender: bob, recipient: alice.pubkey, msats, ...more });
+
+const relayList = (tags: string[][], created_at = 1000) => sign(alice, { kind: 10002, tags, created_at });
+const LIST = relayList([["r", IN, "read"], ["r", BOTH], ["r", OUT, "write"]]);
+
+function world(list = [LIST], relays: Record<string, TestRelay> = {}) {
+  return new World(wallet, {
+    ...Object.fromEntries(DEFAULT_RELAYS.map((relay) => [relay, { events: [] as TestRelay["events"] }])),
+    [PROFILES]: { events: [profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }), profileEvent(bob, { name: "Bob" }), ...list] },
+    [IN]: { events: [] },
+    [BOTH]: { events: [] },
+    [OUT]: { events: [post] },
+    ...relays,
+  });
+}
+
+const button = (attributes = "", target = npub) =>
+  `<button id="open" data-anyzap-target="${target}" ${attributes}>Open</button>`;
+
+/** Sends a Zap and says where its receipt was requested. */
+async function send(page: Page, w: World): Promise<string[]> {
+  if (await page.locator("dialog").count() === 0) await page.locator("#open").click();
+  const toForm = page.locator(".footer .primary-button");
+  if (await toForm.isVisible()) await toForm.click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "21", exact: true }).click();
+  await page.locator(".send-view .primary-button").click();
+  await page.locator(".invoice-view").waitFor();
+  return w.orders.at(-1)!.request.tags.find(([name]) => name === "relays")!.slice(1);
+}
+
+const amounts = (page: Page) => page.locator(".zap-amount .number").allInnerTexts();
+
+test("asks for the receipt where the recipient reads, and sees it arrive there", async () => {
+  const w = world();
+  const page = await w.page(browser, button());
+  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+  w.payLastOrder(IN);
+  await page.getByText("Your Zap has arrived").waitFor();
+  assert.deepEqual(await amounts(page), ["21"]);
+});
+
+test("shows what the usual relays have at once, and adds the rest when the relay list arrives", async () => {
+  const shared = zap(5_000, { created_at: now() - 50 });
+  const old = Array.from({ length: 45 }, (_, index) => zap(1_000_000 + index * 1000, { created_at: now() - 1000 - index * 100 }));
+  const w = world([], {
+    [SLOW_PROFILES]: { events: [LIST], delayMs: 1500 },
+    [DEFAULT]: { events: [shared, ...old.filter((_, index) => index % 2)] },
+    [IN]: { events: [shared, zap(7_000, { created_at: now() - 40 }), ...old.filter((_, index) => index % 2 === 0)] },
+    [BOTH]: { events: [zap(9_000, { created_at: now() - 60, extraTags: [["e", post.id]] })] },
+  });
+  const page = await w.page(browser, button());
+  await page.locator("#open").click();
+  await page.locator(".zap-amount").getByText("1,001").waitFor();
+  assert.equal(await page.locator(".zap-amount").getByText(/^7$/).count(), 0);
+  await page.locator(".zap-amount").getByText(/^7$/).waitFor();
+  await page.locator(".zap-amount").getByText(/^9$/).waitFor();
+  assert.deepEqual((await amounts(page)).slice(0, 4), ["7", "5", "9", "1,000"]);
+  // The zapped post is where its author writes.
+  await page.getByText("Only on the relay that Alice writes to").waitFor();
+  for (let count = 0; count < 48; ) {
+    await page.locator(".zap-list-item").last().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(50);
+    count = await page.locator(".zap-list-item").count();
+  }
+  const shown = await amounts(page);
+  assert.equal(new Set(shown).size, 48);
+  assert.deepEqual(shown.slice(3), old.map((_, index) => (1000 + index).toLocaleString("en-US")));
+});
+
+test("uses the usual relays if the recipient names none to read from", async () => {
+  const lists = {
+    "no list": [],
+    "only relays to write to": [relayList([["r", OUT, "write"]])],
+    "only relays that aren't public": [relayList([["r", "wss://localhost:7777"], ["r", "ws://plain.test"]])],
+  };
+  for (const [name, list] of Object.entries(lists)) {
+    const w = world(list);
+    const page = await w.page(browser, button());
+    assert.deepEqual(await send(page, w), DEFAULT_RELAYS, name);
+    await page.context().close();
+  }
+});
+
+test("uses the usual relays if the recipient's can't be reached, and soon if they are silent", async () => {
+  for (const state of [{ down: true }, { silent: true }]) {
+    const list = relayList([["r", IN, "read"], ["r", "wss://in2.test", "read"]]);
+    const w = world([list], { [IN]: { events: [], ...state }, "wss://in2.test": { events: [], ...state } });
+    const page = await w.page(browser, button());
+    const startedAt = Date.now();
+    assert.deepEqual(await send(page, w), DEFAULT_RELAYS);
+    assert.ok(Date.now() - startedAt < 6000);
+    w.payLastOrder(DEFAULT);
+    await page.getByText("Your Zap has arrived").waitFor();
+    await page.context().close();
+  }
+  // One that works is enough.
+  const w = world([LIST], { [IN]: { events: [], down: true } });
+  const page = await w.page(browser, button());
+  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+});
+
+test("waits for a newer relay list, as it does for a newer Lightning address", async () => {
+  const w = world([LIST], {
+    [SLOW_PROFILES]: { events: [relayList([["r", "wss://new.test"], ["r", DEFAULT]], 2000)], delayMs: 1500 },
+    "wss://new.test": { events: [zap(3_000)] },
+  });
+  const page = await w.page(browser, button());
+  // Pressed before the newer list is there.
+  assert.deepEqual(await send(page, w), ["wss://new.test", DEFAULT]);
+  w.payLastOrder("wss://new.test");
+  await page.getByText("Your Zap has arrived").waitFor();
+  await page.locator(".zap-amount").getByText(/^3$/).waitFor();
+});
+
+test("uses only the relays that the page names, if it names any", async () => {
+  const w = world([LIST], { "wss://own.test": { events: [zap(4_000, { created_at: now() - 60 })] }, [IN]: { events: [zap(6_000)] } });
+  const page = await w.page(browser, button('data-anyzap-relays="wss://own.test"'));
+  assert.deepEqual(await send(page, w), ["wss://own.test"]);
+  w.payLastOrder("wss://own.test");
+  await page.getByText("Your Zap has arrived").waitFor();
+  assert.deepEqual(await amounts(page), ["21", "4"]);
+  assert.equal(w.connections[IN], undefined);
+});
+
+test("reads the relays of who gets the money, also for posts and pages", async () => {
+  const other = sign(bob, { kind: 1, content: "By Bob, for Alice", tags: [["zap", alice.pubkey]] });
+  const byAlice = sign(alice, { kind: 1, content: "By Alice" });
+  const cases: Array<[string, string, string[][]]> = [
+    ["the author", `target="${noteEncode(byAlice.id)}"`, [["e", byAlice.id]]],
+    ["the receiver that a post names", `target="${noteEncode(other.id)}"`, [["e", other.id]]],
+    ["who the page names", `target="page" to="${npub}"`, [["a", `39735:${alice.pubkey}:https://site.test`]]],
+  ];
+  for (const [name, attributes, extraTags] of cases) {
+    const w = world([LIST], { [DEFAULT]: { events: [other, byAlice] }, [IN]: { events: [zap(6_000, { extraTags })] } });
+    const page = await w.page(browser, `<any-zap ${attributes}></any-zap>`);
+    await page.locator(".chip").getByText("6 sats").waitFor().catch(() => assert.fail(name));
+    await page.context().close();
+  }
+});
+
+test("many elements for one person share the look-up and the connections", async () => {
+  const w = world([LIST], { [IN]: { events: [zap(6_000)] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`.repeat(12));
+  await page.locator(".chip").nth(11).waitFor();
+  for (const relay of [IN, BOTH, DEFAULT, PROFILES]) assert.equal(w.connections[relay], 1, relay);
+  const lookups = w.asked.filter(({ relay, filters }) => relay === PROFILES && filters[0]!.kinds?.includes(10002));
+  assert.equal(lookups.filter(({ filters }) => filters[0]!.authors!.includes(alice.pubkey)).length, 1);
+});

@@ -5,7 +5,7 @@ import { parseNpub } from "../target.ts";
 import { textFor, type Language } from "../text.ts";
 import { qrCode } from "../ui/qr.ts";
 import { IdField } from "./field.ts";
-import { PersonCard, relaysFor } from "./person.ts";
+import { PersonCard } from "./person.ts";
 import type { Reading } from "./recognize.ts";
 import { toAttributes, toCode, toLink, type EmbedSettings } from "./settings.ts";
 import { siteText, type SiteText } from "./text.ts";
@@ -53,10 +53,8 @@ export class SetupPage {
   #supporters = true;
   /** Undefined for the widget's own color, which can then change with the widget. */
   #chosenColor: string | undefined;
-  #relays: string[] = [];
   /** What was checked last, so that a new color doesn't start the check again. */
   #checked = "";
-  #relayLookup: AbortController | undefined;
   #previewTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(language: Language, sharePage: URL) {
@@ -132,7 +130,6 @@ export class SetupPage {
       // The browser itself only does this for what is on the page already.
       same.dispatchEvent(new Event("change"));
     }
-    previous.#relayLookup?.abort();
     previous.#person.say("");
   }
 
@@ -249,7 +246,8 @@ export class SetupPage {
     return {
       id: target.id,
       npub: this.#recipient ?? owner,
-      relays: this.#relays,
+      // The widget itself looks up the relays of the recipient, who can change them later.
+      relays: [],
       color: this.#chosenColor,
       perPage: this.#perPage,
       supporters: this.#supporters,
@@ -329,12 +327,9 @@ export class SetupPage {
     if (!id) this.#person.say("");
     if (key === this.#checked) return;
     this.#checked = key;
-    this.#relayLookup?.abort();
-    this.#relays = [];
     this.#contact.hidden = true;
     if (!id) return;
 
-    const lookup = (this.#relayLookup = new AbortController());
     let isContact = false;
     this.#person.check(id, this.#recipient, [], {
       onDoubt: (doubt) => {
@@ -351,11 +346,6 @@ export class SetupPage {
       },
       onFound: (pubkey) => {
         if (isContact) this.#offerContact(npubEncode(pubkey));
-        void relaysFor(pubkey, lookup.signal).then((relays) => {
-          if (lookup.signal.aborted || relays.length === 0) return;
-          this.#relays = relays;
-          this.#update();
-        });
       },
     });
   }

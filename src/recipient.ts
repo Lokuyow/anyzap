@@ -19,6 +19,8 @@ export interface RecipientListener {
   onProfile?(profile: Profile, pubkey: string): void;
   /** Called with undefined while the wallet is being looked up. */
   onProvider(provider: ZapProvider | undefined, pubkey: string): void;
+  /** The newest list of the relays that the recipient uses (kind 10002). Called again if a newer one arrives. */
+  onRelayList?(list: NostrEvent, pubkey: string): void;
   /** The post asks to split Zaps between several people, which this widget doesn't do. */
   onSplit?(count: number): void;
   /** Called once it is known whether there is a doubt, if the page or a relay named the recipient. */
@@ -130,12 +132,16 @@ export class Recipient {
     if (this.#signal.aborted) return pubkey;
 
     this.#unwatch?.();
-    this.#unwatch = profiles.watch(pubkey, (profile) => {
-      this.#pubkey = pubkey;
-      this.#profile = profile;
-      this.#listener.onProfile?.(profile, pubkey);
-      this.#useWallet(profile, pubkey);
-    });
+    const watches = [
+      profiles.watch(pubkey, (profile) => {
+        this.#pubkey = pubkey;
+        this.#profile = profile;
+        this.#listener.onProfile?.(profile, pubkey);
+        this.#useWallet(profile, pubkey);
+      }),
+      profiles.watchRelayList(pubkey, (list) => this.#listener.onRelayList?.(list, pubkey)),
+    ];
+    this.#unwatch = () => watches.forEach((unwatch) => unwatch());
     await Promise.all([lookup, profiles.load(pubkey, profileRelays, { force })]);
     if (!this.#profile) throw new ZapError("noProfile");
     if (!payEndpoint(this.#profile)) throw new ZapError("noAddress");
