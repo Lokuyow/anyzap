@@ -151,6 +151,20 @@ test("says when no relay answers, and tries again", async () => {
   await page.locator("any-zap").getByRole("button", { name: "Try again" }).click();
   await page.locator("any-zap .card").nth(1).waitFor();
   assert.equal(await page.locator("any-zap").getByText("Couldn't reach the relays.").count(), 0);
+
+  // The button also works if the dialog has found more than enough in the meantime.
+  const busy = world(zaps(8));
+  busy.relays[ONE]!.down = true;
+  const other = await busy.page(browser, element());
+  await other.locator("any-zap").getByText("Couldn't reach the relays.").waitFor();
+  busy.relays[ONE]!.down = false;
+  await other.locator("any-zap").evaluate((node) => (node as any).open("list"));
+  await other.locator(".dialog-list .card").nth(7).waitFor();
+  await other.keyboard.press("Escape");
+  await other.locator("any-zap").getByRole("button", { name: "Try again" }).click();
+  await more(other).click();
+  await other.locator("any-zap .card").nth(7).waitFor();
+  assert.equal(await other.locator("any-zap").getByText("Couldn't reach the relays.").count(), 0);
 });
 
 test("the row stays one line, however many Zaps there are, and opens the list", async () => {

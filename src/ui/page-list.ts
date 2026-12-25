@@ -99,7 +99,8 @@ export class PageList implements ReceivedView {
     if (!received || received.state === "loading") return;
     this.#askedAt = this.#list.childElementCount;
     const { verified, state } = received;
-    if (state !== "unreachable") this.#limit = Math.min(this.#limit, verified.length) + MORE_ZAPS;
+    if (state === "unreachable") return this.#options.onMore();
+    this.#limit = Math.min(this.#limit, verified.length) + MORE_ZAPS;
     if (verified.length > this.#limit || state === "end") this.update(received);
     else this.#options.onMore();
   }
