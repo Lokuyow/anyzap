@@ -48,7 +48,6 @@ const en = {
     otherAdmin:
       "This Zap goes to somebody other than the administrator that the relay names. Check who it is first.",
     unknownAdmin: "It couldn't be checked whether this account runs the relay. Check who it is first.",
-    chosen: "Whoever placed this button chose the recipient, who may not be the owner of what you are zapping.",
   } satisfies Record<Doubt, string>,
   checkingRecipient: "Checking the recipient...",
   confirmContact: "Zap this account",
@@ -134,7 +133,6 @@ const ja: Text = {
       "リレーが連絡先として公開しているアカウントです。運営者の受取口とは限らないので、先に誰のアカウントかを確かめてください。",
     otherAdmin: "このZapは、リレーが公開している管理者とは別の人に届きます。先に誰のアカウントかを確かめてください。",
     unknownAdmin: "このアカウントがリレーの管理者かどうかを確かめられませんでした。先に誰のアカウントかを確かめてください。",
-    chosen: "受け取る人は、このボタンを置いた人が決めています。宛先の持ち主とは限りません。",
   },
   checkingRecipient: "受取人を確認中...",
   confirmContact: "このアカウントに送る",

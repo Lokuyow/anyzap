@@ -25,9 +25,6 @@ import { SendView, type SendRequest } from "./send-view.ts";
 type View = ZapDialogView | "invoice";
 type About = ReturnType<typeof describeTarget>;
 
-/** For the page of a shared link, which itself says that the link chose the recipient. */
-export const recipientNote = { isShownByPage: false };
-
 export interface DialogContext {
   /** Where the widget or button is in the page. The dialog takes the light or dark look from there. */
   place?: Element;
@@ -103,7 +100,7 @@ export class ZapDialog implements ZapDialogHandle {
       about: this.#describe(options.heading, about, recipient !== undefined),
       onSubmit: (request) => this.#requestZap(request),
     });
-    if (recipient) this.#send.awaitCheck();
+    if (recipient && about.type === "relay") this.#send.awaitCheck();
     this.#invoice = new InvoiceView(text, amountColors, () => {
       this.#show("list");
       this.#send.reset();
@@ -119,7 +116,8 @@ export class ZapDialog implements ZapDialogHandle {
       force: true,
       signal,
       listener: {
-        onProfile: (profile, pubkey) => this.#send.setProfile(profile, npubEncode(pubkey)),
+        onPubkey: (pubkey) => this.#send.setRecipient(npubEncode(pubkey)),
+        onProfile: (profile) => this.#send.setProfile(profile),
         onProvider: (provider, pubkey) => {
           this.#send.setProvider(provider);
           this.#list.setPayee(provider && { pubkey, signer: provider.nostrPubkey });
@@ -133,10 +131,10 @@ export class ZapDialog implements ZapDialogHandle {
           references?.addRelays(writeRelays(list));
         },
         onSplit: (count) => this.#send.showSplit(count),
-        onDoubt: (doubt) => this.#send.setDoubt(doubt === "chosen" && recipientNote.isShownByPage ? undefined : doubt),
+        onDoubt: (doubt) => this.#send.setDoubt(doubt),
         onError: (error) => {
-          this.#send.showError(explain(error, text));
           this.#send.setProvider(undefined);
+          this.#send.showError(explain(error, text));
           this.#list.setPayee(null);
         },
       },

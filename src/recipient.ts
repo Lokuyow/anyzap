@@ -7,15 +7,16 @@ import type { Filter, NostrEvent } from "./types.ts";
 import { zapReceivers } from "./zap.ts";
 
 /**
- * Why the money may not go to whom the sender expects. All but the last need the sender's consent.
+ * Why the money for a relay may not go to whom the sender expects. The sender has to agree first.
  * - contact: a relay only names this account as its contact.
  * - otherAdmin: the page names somebody other than the administrator that the relay names.
  * - unknownAdmin: the page names somebody, and the relay doesn't say who runs it.
- * - chosen: the page names somebody who isn't known to own what is zapped.
  */
-export type Doubt = "contact" | "otherAdmin" | "unknownAdmin" | "chosen";
+export type Doubt = "contact" | "otherAdmin" | "unknownAdmin";
 
 export interface RecipientListener {
+  /** Called as soon as it is clear who receives the Zap, though their profile may never be found. */
+  onPubkey?(pubkey: string): void;
   onProfile?(profile: Profile, pubkey: string): void;
   /** Called with undefined while the wallet is being looked up. */
   onProvider(provider: ZapProvider | undefined, pubkey: string): void;
@@ -23,7 +24,7 @@ export interface RecipientListener {
   onRelayList?(list: NostrEvent, pubkey: string): void;
   /** The post asks to split Zaps between several people, which this widget doesn't do. */
   onSplit?(count: number): void;
-  /** Called once it is known whether there is a doubt, if the page or a relay named the recipient. */
+  /** Only for relays: called once it is known whether there is a doubt. */
   onDoubt?(doubt: Doubt | undefined): void;
   onError?(error: unknown): void;
 }
@@ -111,7 +112,7 @@ export class Recipient {
     if (target.isContact && !this.#signal.aborted) this.#listener.onDoubt?.("contact");
 
     const lookup = this.#findEvent(target, relays);
-    if (explicitPubkey && this.#listener.onDoubt) void this.#examine(target, explicitPubkey, lookup);
+    if (explicitPubkey && target.type === "relay" && this.#listener.onDoubt) void this.#examine(target.url!, explicitPubkey);
     let pubkey = explicitPubkey;
     let profileRelays = relays;
     if (!pubkey) {
@@ -130,6 +131,7 @@ export class Recipient {
     }
     if (!pubkey) throw new ZapError("noPost");
     if (this.#signal.aborted) return pubkey;
+    this.#listener.onPubkey?.(pubkey);
 
     this.#unwatch?.();
     const watches = [
@@ -148,20 +150,11 @@ export class Recipient {
     return pubkey;
   }
 
-  /** Whoever wrote the page can name anybody, so compare that with what the owner of the target says. */
-  async #examine(target: Target, pubkey: string, lookup: Promise<NostrEvent | undefined>): Promise<void> {
-    let doubt: Doubt | undefined;
-    if (target.type === "relay") {
-      const admin = await fetchRelayContact(target.url!, ADMIN_TIMEOUT_MS).catch(() => undefined);
-      if (admin !== pubkey) doubt = admin ? "otherAdmin" : "unknownAdmin";
-    } else if (target.type === "page") {
-      doubt = "chosen";
-    } else if (target.type === "event" || target.pubkey !== pubkey) {
-      const event = await lookup;
-      const named = event ? [event, ...zapReceivers(event)] : [];
-      if (!named.some((one) => one.pubkey === pubkey)) doubt = "chosen";
-    }
-    if (!this.#signal.aborted) this.#listener.onDoubt?.(doubt);
+  /** Whoever wrote the page can name anybody, so compare that with what the relay says. */
+  async #examine(url: string, pubkey: string): Promise<void> {
+    const admin = await fetchRelayContact(url, ADMIN_TIMEOUT_MS).catch(() => undefined);
+    if (this.#signal.aborted) return;
+    this.#listener.onDoubt?.(admin === pubkey ? undefined : admin ? "otherAdmin" : "unknownAdmin");
   }
 
   #useWallet(profile: Profile, pubkey: string): void {
@@ -194,10 +187,8 @@ export class Recipient {
       ? { ids: [eventId] }
       : { kinds: [kind!], authors: [pubkey!], "#d": [address!.split(":").slice(2).join(":")] };
     await this.#collectEvent(relays, filter);
-    // If the page names the recipient, the event only shows whether that is its author.
-    const named = this.#params.pubkey;
-    const isSettled = named && (!this.#listener.onDoubt || (type === "address" && named === pubkey));
-    if (this.event || !pubkey || isSettled || this.#signal.aborted) return this.event;
+    // If the page names the recipient, nothing hangs on the event.
+    if (this.event || !pubkey || this.#params.pubkey || this.#signal.aborted) return this.event;
 
     // Many posts are only on the relays that their author writes to. An nevent can name a wrong
     // author, but then those relays just don't have the event.

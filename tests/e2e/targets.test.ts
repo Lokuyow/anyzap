@@ -162,7 +162,6 @@ test("zaps a relay's administrator without a question, if the page names them", 
   await page.locator(".zap-button").click();
   await pay21(page);
   assert.equal(await page.getByRole("checkbox").count(), 0);
-  assert.equal(await page.getByText("Whoever placed this button").count(), 0);
   assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", RELAY]]]);
 });
 
@@ -184,8 +183,6 @@ for (const [index, [name, [document, message]]] of Object.entries(doubtful).entr
     assert.ok(await submit.isDisabled());
     await page.getByLabel("金額（sats）").press("Enter");
     assert.equal(w.orders.length, 0);
-    // One warning is enough.
-    assert.equal(await page.getByText("このボタンを置いた人が決めています").count(), 0);
     await shoot(page, `28-relay-doubt-${index}`);
     await page.getByLabel("このアカウントに送る").check();
     await submit.click();
@@ -237,49 +234,6 @@ test("a relay that never answers can still be zapped, once that is confirmed", a
   await page.getByLabel("Zap this account").check();
   await pay21(page);
   assert.equal(w.orders.length, 1);
-});
-
-test("says that whoever placed the button chose the recipient, unless that is the owner", async () => {
-  const NOTE = "Whoever placed this button chose the recipient";
-  const w = world();
-  const post = sign(alice, { kind: 1, content: "A post" });
-  const other = sign(carol, { kind: 1, content: "Somebody else's post" });
-  const shared = sign(carol, { kind: 1, content: "For Alice", tags: [["zap", alice.pubkey, "", "1"]] });
-  const article = sign(alice, { kind: 30023, content: "An article", tags: [["d", "x"]] });
-  const elsewhere = sign(alice, { kind: 1, content: "Only on Alice's own relay" });
-  // A relay can send anything, but only a valid signature shows who wrote it.
-  const forged = { ...sign(carol, { kind: 1, content: "Not by Alice" }), pubkey: alice.pubkey };
-  w.relays[ONE]!.events.push(post, other, shared, article, forged);
-  w.relays["wss://purplepag.es"]!.events.push(sign(alice, { kind: 10002, tags: [["r", "wss://home.test"]] }));
-  w.relays["wss://home.test"] = { events: [elsewhere] };
-  const event = ({ id }: { id: string }, author?: string) => neventEncode({ id, author });
-  const cases: Array<[string, string, boolean]> = [
-    ["a web page", "page", true],
-    ["somebody else's account", npubEncode(carol.pubkey), true],
-    ["somebody else's post", event(other), true],
-    // The identifier can name any author, so it proves nothing.
-    ["somebody else's post under a wrong name", event(other, alice.pubkey), true],
-    ["a post with a forged author", event(forged), true],
-    ["a post that isn't found", event({ id: "ab".repeat(32) }), true],
-    ["the account itself", npub, false],
-    ["the author's post", event(post), false],
-    ["the author's post on the author's own relay", event(elsewhere, alice.pubkey), false],
-    ["the receiver whom a post names", event(shared), false],
-    ["the author's article", naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "x" }), false],
-  ];
-  for (const [name, id, isShown] of cases) {
-    const page = await w.page(browser, element(`target="${id}" to="${npub}"`));
-    await page.locator(".zap-button").click();
-    await pay21(page);
-    assert.equal(await page.getByRole("checkbox").count(), 0, name);
-    assert.equal(await page.getByText(NOTE).count(), isShown ? 1 : 0, name);
-    await page.context().close();
-  }
-  // Without "to", the page chose nobody.
-  const page = await w.page(browser, element(`target="${event(other)}"`));
-  await page.locator(".zap-button").click();
-  await page.locator(".error").getByText("profile").waitFor();
-  assert.equal(await page.getByText(NOTE).count(), 0);
 });
 
 test("zaps a relay's contact only after the person has agreed to them", async () => {

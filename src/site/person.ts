@@ -2,6 +2,7 @@ import { npubEncode } from "nostr-tools/nip19";
 import { DEFAULT_RELAYS } from "../config.ts";
 import { h } from "../dom.ts";
 import { ZapError } from "../lnurl.ts";
+import type { Profile } from "../profiles.ts";
 import { Recipient, type Doubt } from "../recipient.ts";
 import { sharedStores } from "../shared.ts";
 import { parseNpub, resolveTarget, shorten } from "../target.ts";
@@ -12,7 +13,7 @@ import type { SiteText } from "./text.ts";
 export interface PersonListener {
   /** The recipient was found, also if they can't receive Zaps. */
   onFound?(pubkey: string): void;
-  /** Known once the page or a relay has named the recipient, and that was compared with the target. */
+  /** Only for relays: known once the recipient was compared with whom the relay names. */
   onDoubt?(doubt: Doubt | undefined): void;
   /** The relay names nobody, or can't be asked. */
   onNobody?(): void;
@@ -55,6 +56,16 @@ export class PersonCard {
     const { client, profiles } = sharedStores();
     const pubkey = npub ? parseNpub(npub) : undefined;
     let found: string | undefined;
+    const show = (owner: string, profile?: Profile) => {
+      const full = npubEncode(owner);
+      this.#name.textContent = profile?.name ?? this.#widgetText.nameless;
+      this.#name.title = profile?.name ?? "";
+      this.#name.href = `https://njump.me/${full}`;
+      this.#npub.textContent = shorten(full);
+      setAvatar(this.#picture, profile?.picture);
+      this.#person.hidden = false;
+    };
+    let receiver: string | undefined;
 
     this.#person.hidden = true;
     this.#address.textContent = "";
@@ -68,14 +79,9 @@ export class PersonCard {
       force: true,
       signal,
       listener: {
+        onPubkey: (owner) => (receiver = owner),
         onProfile: (profile, owner) => {
-          const full = npubEncode(owner);
-          this.#name.textContent = profile.name ?? this.#widgetText.nameless;
-          this.#name.title = profile.name ?? "";
-          this.#name.href = `https://njump.me/${full}`;
-          this.#npub.textContent = shorten(full);
-          setAvatar(this.#picture, profile.picture);
-          this.#person.hidden = false;
+          show(owner, profile);
           if (found === owner) return;
           found = owner;
           listener.onFound?.(owner);
@@ -87,6 +93,8 @@ export class PersonCard {
         },
         onDoubt: (doubt) => listener.onDoubt?.(doubt),
         onError: (error) => {
+          // Without a profile, it still has to be clear whose account it is.
+          if (receiver && !found) show(receiver);
           const { notReady, fixAddress } = this.#text;
           const fixable = error instanceof ZapError && ["noAddress", "zapsUnsupported"].includes(error.code);
           this.#report("bad", [notReady, explain(error, this.#widgetText), fixable ? fixAddress : ""].join(" "));

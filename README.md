@@ -118,10 +118,8 @@ The list keeps the height of two cards free while it loads, and shows the first 
 
 ### Who receives the Zaps
 
-Anyone can make a button, also one whose Zaps go to somebody else. A recipient only needs a Lightning address that supports Zaps in their Nostr profile, and doesn't have to agree to the button. `to` can name anybody, so the form compares it with what is zapped:
+Anyone can make a button, also one whose Zaps go to somebody else. A recipient only needs a Lightning address that supports Zaps in their Nostr profile, and doesn't have to agree to the button. The form always shows the recipient's name, which leads to their profile, and their Lightning address, or the public key if there is no such address. The page for a shared link always shows the public key as well. Only for relays is there more to check:
 
-- **An account, a post or an article:** if `to` is that account, the author, or a receiver in the post's `zap` tags, nothing more is said. Otherwise a note says that whoever placed the button chose the recipient.
-- **A web page:** nothing on Nostr tells who owns it, so the note is always there.
 - **A relay with `to`** is asked for the `pubkey` in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). If that is somebody else, or if the relay names nobody or doesn't answer within 5 seconds, the form says so, and the visitor has to confirm the recipient before sending.
 - **A relay without `to`:** the Zap goes to that `pubkey`. A contact isn't necessarily who takes the money, so the visitor has to confirm it here too.
 

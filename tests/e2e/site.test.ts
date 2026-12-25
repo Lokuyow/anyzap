@@ -375,7 +375,6 @@ test("a shared link opens the form only on a press, names the real recipient, an
   await assertNothingCutOff(page);
   await page.getByText("Good morning, this is the post").first().waitFor();
   await page.locator(".share .person-name").getByText("Alice").waitFor();
-  assert.equal(await page.getByText("リンクを作った人が決めています").count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await shoot(page, "24-share");
 });
@@ -384,16 +383,16 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   const w = world();
   const hash = `#target=https://redcross.test/donate&to=${npub}&title=Red%20Cross&name=Red%20Cross&label=${encodeURIComponent("<b>To the\u202e\nRed Cross</b>")}`;
   const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale: "ja-JP" });
-  await page.getByText("リンクを作った人が決めています").waitFor();
   await page.getByText("alice@good.wallet.test").waitFor();
+  assert.match(await page.locator(".share .person").innerText(), /Alice[^]*npub1/);
+  assert.equal(await page.locator(".share > .note").isVisible(), false);
   assert.equal(await page.locator("dialog").count(), 0);
-  // A link can only bring the text of the button, which leaves the recipient and the warning in place.
+  // A link can only bring the text of the button, which leaves the recipient in place.
   assert.equal(await page.getByRole("button", { name: "<b>To the Red Cross</b>", exact: true }).count(), 1);
   assert.equal(await page.getByText("Red Cross").count(), 1);
   await page.locator(".zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
   await page.locator("dialog").getByRole("button", { name: "100 satsを送る" }).and(page.locator(":enabled")).waitFor();
-  assert.equal(await page.getByText("ボタンを置いた人が決めています").count(), 0);
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert.equal(await page.locator(".share .person-name").innerText(), "Alice");
@@ -407,6 +406,22 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   assert.equal(await page.locator("dialog").count(), 0);
 });
 
+test("a shared link shows whose account it is, though no relay has a profile", async () => {
+  const w = world();
+  const account = npubEncode(person().pubkey);
+  const key = `${account.slice(0, 12)}...${account.slice(-4)}`;
+  const page = await w.page(browser, "", { path: `anyzap/zap/#target=https://example.com&to=${account}`, locale: "ja-JP", mobile: true });
+  await page.locator(".share .status.bad").waitFor();
+  assert.match(await page.locator(".share .person").innerText(), new RegExp(`名前なし\\s+${key.replaceAll(".", "\\.")}`));
+  await shoot(page, "34-share-no-profile");
+  await page.locator(".zap-button").click();
+  await page.locator("dialog .error").getByText("プロフィール").waitFor();
+  assert.match(await page.locator("dialog .recipient").innerText(), new RegExp(`名前なし\\s+${key.replaceAll(".", "\\.")}`));
+  assert.equal(await page.locator("dialog .recipient a").getAttribute("href"), `https://njump.me/${account}`);
+  assert.ok(await page.locator(".send-view .zap-button").isDisabled());
+  await shoot(page, "34-form-no-profile", false);
+});
+
 test("a shared link shows the target, the recipient and the button on a phone without scrolling", async () => {
   const w = world();
   const long = { name: "寿".repeat(3000), lud16: `${"a".repeat(300)}@good.wallet.test` };
@@ -417,7 +432,7 @@ test("a shared link shows the target, the recipient and the button on a phone wi
     for (const [i, hash] of links.entries()) {
       const page = await w.page(browser, "", { path: `anyzap/zap/${hash}`, locale, mobile: true });
       await page.locator(".share .status.good").waitFor();
-      await page.locator(".share > .note").waitFor();
+      if (i === 1) await page.locator(".share > .note").waitFor();
       const box = (await page.locator(".share .zap-button").boundingBox())!;
       assert.ok(box.y + box.height <= 667, `${locale} ${hash.slice(0, 30)}: ${box.y + box.height}`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
