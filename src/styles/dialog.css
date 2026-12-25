@@ -646,14 +646,31 @@ header {
   font-size: 13.5px;
 }
 
+.invoice-view .zap-button {
+  min-height: 48px;
+  border-radius: 8px;
+}
+
 .pay-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
   gap: 8px;
 
-  & .zap-button {
-    min-height: 48px;
-    border-radius: 8px;
+  & > select {
+    flex: 1 1 172px;
+  }
+
+  /* On the smallest screens the name in the select gives way, and not this. */
+  & > a {
+    flex: 1 1 140px;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+
+  & .secondary-button {
+    display: grid;
+    place-items: center;
+    color: inherit;
+    text-decoration: none;
   }
 }
 
