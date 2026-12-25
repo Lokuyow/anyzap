@@ -33,7 +33,7 @@ export class ZapError extends Error {
 
 /** What the recipient's Lightning address server answered. */
 export interface ZapProvider {
-  /** The Lightning address, or the server's host when there is only a lud06. */
+  /** The Lightning address, or the server's host when there is only a lud06. Only to be shown. */
   label: string;
   lnurl: string;
   callback: string;
@@ -47,18 +47,31 @@ export interface ZapProvider {
 const HEX_KEY = /^[0-9a-f]{64}$/i;
 const LIGHTNING_ADDRESS = /^([a-z0-9._+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)$/i;
 
+/** An address of an npub with its domain still fits. */
+const MAX_LABEL_LENGTH = 90;
+const LABEL_END_LENGTH = 50;
+
+/** Leaves out the middle of a very long address, because its end says whose server gets the money. */
+const shortenAddress = (address: string): string =>
+  address.length > MAX_LABEL_LENGTH
+    ? `${address.slice(0, MAX_LABEL_LENGTH - LABEL_END_LENGTH - 1)}…${address.slice(-LABEL_END_LENGTH)}`
+    : address;
+
 /** Returns the LNURL-pay address of a profile, or undefined if it has no valid one. */
 export function payEndpoint(profile: Pick<Profile, "lud16" | "lud06">): { url: string; label: string } | undefined {
   const address = profile.lud16?.match(LIGHTNING_ADDRESS);
   if (address) {
     const [label, name, domain] = address as unknown as [string, string, string];
-    return { url: `https://${domain}/.well-known/lnurlp/${encodeURIComponent(name.toLowerCase())}`, label };
+    return {
+      url: `https://${domain}/.well-known/lnurlp/${encodeURIComponent(name.toLowerCase())}`,
+      label: shortenAddress(label),
+    };
   }
   if (profile.lud06) {
     try {
       const { prefix, words } = bech32.decode(profile.lud06.toLowerCase() as `${string}1${string}`, 2000);
       const url = new URL(new TextDecoder().decode(bech32.fromWords(words)));
-      if (prefix === "lnurl" && url.protocol === "https:") return { url: url.href, label: url.host };
+      if (prefix === "lnurl" && url.protocol === "https:") return { url: url.href, label: shortenAddress(url.host) };
     } catch {
       // Not a valid LNURL.
     }
@@ -118,8 +131,16 @@ export async function requestInvoice(provider: ZapProvider, request: NostrEvent,
   return pr;
 }
 
-/** The amount in the readable part of a BOLT 11 mainnet invoice, or undefined if it has none. */
+/** All the bitcoin there will ever be. */
+const MAX_MSATS = 21_000_000 * 100_000_000 * 1000;
+
+/** The amount in the readable part of a BOLT 11 mainnet invoice, or undefined if it has no possible one. */
 export function invoiceMsats(invoice: string): number | undefined {
+  const msats = readMsats(invoice);
+  return msats !== undefined && msats <= MAX_MSATS ? msats : undefined;
+}
+
+function readMsats(invoice: string): number | undefined {
   const match = invoice.match(/^lnbc(\d+)([munp]?)1[02-9ac-hj-np-z]+$/i);
   if (!match) return undefined;
   const amount = BigInt(match[1]!);

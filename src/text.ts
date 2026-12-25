@@ -149,6 +149,13 @@ export function pickLanguage(requested: string | undefined): Language {
 
 export const textFor = (language: Language): Text => texts[language];
 
+/** Cuts a text without cutting an emoji in two. */
+export function shortenEnd(text: string, maximum: number): string {
+  if (text.length <= maximum) return text;
+  const characters = [...text];
+  return characters.length > maximum ? `${characters.slice(0, maximum - 1).join("")}…` : text;
+}
+
 /** Says what went wrong, with the wallet's own words if it gave any. */
 export function explain(error: unknown, text: Text): string {
   if (!(error instanceof ZapError)) return text.unknownError;

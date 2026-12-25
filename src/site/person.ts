@@ -74,6 +74,7 @@ export class PersonCard {
         onProfile: (profile, owner) => {
           const full = npubEncode(owner);
           this.#name.textContent = profile.name ?? this.#widgetText.nameless;
+          this.#name.title = profile.name ?? "";
           this.#name.href = `https://njump.me/${full}`;
           this.#npub.textContent = shorten(full);
           setAvatar(this.#picture, profile.picture);

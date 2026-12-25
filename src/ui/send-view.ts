@@ -113,6 +113,7 @@ export class SendView {
     this.#name.href = `https://njump.me/${npub}`;
     this.#name.classList.remove("skeleton");
     this.#name.textContent = profile.name ?? this.#text.nameless;
+    this.#name.title = profile.name ?? "";
     setAvatar(this.#picture, profile.picture);
   }
 

@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { neventEncode, npubEncode, noteEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
-import { person, profileEvent, receipt, sign } from "../fixtures.ts";
+import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
 
 const DAMUS = "wss://relay.damus.io";
@@ -212,6 +212,44 @@ test("takes the account from the extension, on a phone", async () => {
   await shoot(page, "23-setup-phone");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
+
+for (const [kind, name] of [["unbroken", "寿".repeat(3000)], ["spaced", "Very long name ".repeat(300)]] as const) {
+  test(`keeps a very long name short on a phone: ${kind}`, async () => {
+    const w = world();
+    const address = `${"a".repeat(300)}@good.wallet.test`;
+    w.relays["wss://purplepag.es"]!.events.push(
+      ...[alice, bob].map((by) => sign(by, { kind: 0, content: JSON.stringify({ name, lud16: address }), created_at: now() + 1 })),
+    );
+    w.relays[DAMUS]!.events.push(receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, comment: name }));
+    const page = await setup(w, { mobile: true });
+    const height = async (selector: string) => (await page.locator(selector).first().boundingBox())!.height;
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+    await target(page).fill(npub);
+    await page.getByText("Zapを受け取れます。").waitFor();
+    assert.ok((await height(".person-name")) < 60);
+    // Who gets the money stays readable: the end of the address, and the account.
+    const ids = await page.locator(".person-id").allInnerTexts();
+    assert.match(ids[0]!, /^a+…a+@good\.wallet\.test$/);
+    assert.match(ids[1]!, /^npub1/);
+    assert.ok((await height(".person")) < 160);
+    assert.ok((await page.locator(".person-name").getAttribute("title"))!.length <= 200);
+    assert.ok(await fits());
+    await shoot(page, `26-long-name-${kind}`);
+
+    await page.locator(".stage").scrollIntoViewIfNeeded();
+    await page.locator(".stage .supporters").click();
+    await page.locator(".zap-details").getByText(name.slice(0, 20)).waitFor();
+    assert.ok((await height(".sender-name")) < 30);
+    assert.ok((await height(".zap-details")) <= 340);
+    await page.locator(".footer .primary-button").click();
+    await page.locator("dialog").getByText("@good.wallet.test").waitFor();
+    assert.ok((await height(".recipient-name")) < 60);
+    assert.ok((await height(".recipient")) < 160);
+    assert.ok(await fits());
+    await shoot(page, `27-long-name-form-${kind}`, false);
+  });
+}
 
 test("a shared link opens the form, names the real recipient, and shows the Zap when it arrives", async () => {
   const w = world();

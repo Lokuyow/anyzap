@@ -339,6 +339,9 @@ time {
   padding: 2px 8px;
   border-radius: 0 0 6px 6px;
   font-size: 0.9375rem;
+  /* Holds the longest comment that this form takes. Longer ones from elsewhere scroll. */
+  max-height: 340px;
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -476,7 +479,11 @@ time {
 }
 
 .recipient-name {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   color: inherit;
   font-size: 1.1rem;
   font-weight: 600;
@@ -566,6 +573,7 @@ select {
 .error {
   color: var(--error);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 
   &:empty {
     display: none;
