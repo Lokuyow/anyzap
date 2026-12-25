@@ -44,6 +44,7 @@ export class SetupPage {
   readonly #code = h("code");
   readonly #link: HTMLInputElement;
   readonly #openLink = h("a", { class: "button", target: "_blank", rel: "noopener" });
+  readonly #showHint = h("p", { class: "hint", role: "status" });
   readonly #qr = h("div", { class: "qr" });
 
   readonly element: HTMLElement;
@@ -157,6 +158,7 @@ export class SetupPage {
       "3",
       look,
       h("fieldset", { class: "kinds" }, h("legend", { class: "said" }, look), ...kinds),
+      this.#showHint,
       h("label", { class: "field" }, h("span", { class: "field-label" }, label), this.#label, this.#labelHint),
       h(
         "div",
@@ -285,6 +287,7 @@ export class SetupPage {
     this.#check();
 
     const { zap, zapShort } = textFor(this.#language);
+    this.#showHint.textContent = this.#text.showHints[this.#show];
     this.#labelHint.textContent = this.#text.labelHint(this.#show === "row" ? zapShort : zap);
     this.#resetColor.hidden = this.#chosenColor === undefined;
 

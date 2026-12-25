@@ -65,6 +65,11 @@ const ja = {
     row: "1行に並べる",
     button: "ボタンだけ",
   } satisfies Record<Show, string>,
+  showHints: {
+    list: "届いたZapが、ページの中に縦に並びます。",
+    row: "並んだZapを押すと、一覧がダイアログで開きます。",
+    button: "押すと、届いたZapの一覧と送る画面がダイアログで開きます。",
+  } satisfies Record<Show, string>,
   label: "ボタンの文字",
   labelHint: (standard: string) => `空のままなら「${standard}」になります。`,
   color: "ボタンの色",
@@ -165,6 +170,11 @@ const en: SiteText = {
 
   look: "How should it look?",
   shows: { list: "A list", row: "One row", button: "Button only" },
+  showHints: {
+    list: "Received Zaps are listed in the page itself.",
+    row: "Pressing the Zaps opens the whole list in a dialog.",
+    button: "Pressing it opens a dialog with the received Zaps and the form to send one.",
+  },
   label: "Text of the button",
   labelHint: (standard) => `If this stays empty, it says “${standard}”.`,
   color: "Color of the button",

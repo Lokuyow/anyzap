@@ -65,6 +65,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   await page.getByText("見本です。").waitFor();
   await page.getByLabel("1行に並べる").check();
   await page.locator(".sample .chip").nth(2).waitFor();
+  await page.getByText("並んだZapを押すと").waitFor();
   await page.getByLabel("縦の一覧").check();
   await page.locator(".sample .look.dark").waitFor();
   await page.getByLabel("明るいページ").check();
@@ -101,6 +102,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   await page.locator(".stage .chip").nth(2).waitFor();
   assert.match(await code(page), /show="row"/);
   await page.getByLabel("ボタンだけ").check();
+  await page.getByText("押すと、届いたZapの一覧と送る画面がダイアログで開きます。").waitFor();
   await page.locator(".stage .chip").first().waitFor({ state: "detached" });
   assert.match(await code(page), /show="button"/);
   await page.getByRole("button", { name: "標準に戻す" }).click();
