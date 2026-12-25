@@ -40,10 +40,9 @@ function show(language: Language): void {
     h(isShare ? "h1" : "span", { class: "brand" }, h("a", { href: home.href }, "anyzap")),
     h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
   );
-  const [first, second] = text.headline;
   const hero = isShare
     ? h("header", { class: "slim" }, bar)
-    : h("header", {}, bar, h("h1", {}, h("span", {}, first), " ", h("span", {}, second)), h("p", {}, text.tagline));
+    : h("header", {}, bar, h("h1", {}, ...text.headline.flatMap(headlineLine)), h("p", {}, text.tagline));
   root.replaceChildren(hero, page);
   if (isShare) return;
 
@@ -67,6 +66,10 @@ function show(language: Language): void {
       h("p", {}, `${text.by} `, h("a", { href: "https://lokuyow.github.io/", ...outside }, "Lokuyow")),
     ),
   );
+}
+
+function headlineLine(parts: string[]): Array<Node | string> {
+  return [h("span", {}, ...parts.flatMap((part, index) => (index > 0 ? [h("wbr"), part] : [part]))), " "];
 }
 
 /** The Zaps for anyzap itself. The address is the same wherever this page is opened, so that they stay together. */

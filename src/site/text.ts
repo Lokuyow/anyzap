@@ -4,7 +4,8 @@ import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
-  headline: ["何にでもZapできる", "ボタンを作る。"],
+  /** Two lines. Where a line is too long for the screen, it breaks between its parts. */
+  headline: [["何にでも"], ["Zapできる", "ボタンを作る。"]],
   tagline: "IDかURLを入れると、埋め込みコードとリンクができます。ログイン不要。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
@@ -111,7 +112,7 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
-  headline: ["Make anything", "zappable."],
+  headline: [["Make anything"], ["zappable."]],
   tagline: "Enter an ID or URL to get embed code and a link. No login.",
   source: "View on GitHub",
   readme: "Documentation",
