@@ -26,11 +26,14 @@ export class InvoiceView {
   });
   readonly #wallet = h("select", { name: "wallet" });
   readonly #open = h("a", { class: "zap-button" });
+  /** Takes the place of the link when the default wallet is the one in the browser. */
+  readonly #openInBrowser = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
   readonly #status = h("p", { class: "status", role: "status" });
   readonly #text: Text;
   readonly #amountColors: boolean;
   readonly #onPaid: () => void;
   #invoice: Invoice | undefined;
+  #isAsking = false;
 
   readonly element = h(
     "div",
@@ -38,7 +41,7 @@ export class InvoiceView {
     this.#due,
     this.#qr,
     this.#status,
-    h("div", { class: "pay-row" }, this.#wallet, this.#open),
+    h("div", { class: "pay-row" }, this.#wallet, this.#open, this.#openInBrowser),
     this.#copyButton,
     this.#browserWallet,
   );
@@ -52,14 +55,23 @@ export class InvoiceView {
     this.#qr.setAttribute("aria-hidden", "true");
     this.#browserWallet.textContent = text.browserWallet;
     this.#open.textContent = text.openWallet;
+    this.#openInBrowser.textContent = text.openWallet;
 
     const wallets = [[text.defaultWallet, DEFAULT_WALLET] as const, ...WALLETS];
     this.#wallet.append(...wallets.map(([name, prefix]) => h("option", { value: prefix }, name)));
     this.#wallet.setAttribute("aria-label", text.wallet);
     const saved = readSetting(WALLET_KEY);
     if (wallets.some(([, prefix]) => prefix === saved)) this.#wallet.value = saved!;
-    this.#wallet.addEventListener("change", () => this.#updateLink());
-    this.#open.addEventListener("click", () => saveSetting(WALLET_KEY, this.#wallet.value));
+    this.#wallet.addEventListener("change", () => this.#updateButtons());
+    for (const button of [this.#open, this.#openInBrowser]) {
+      button.addEventListener("click", () => saveSetting(WALLET_KEY, this.#wallet.value));
+    }
+    // The browser wallet may have started since the invoice was shown.
+    this.#open.addEventListener("pointerenter", () => this.#updateButtons());
+    this.#open.addEventListener("focus", () => {
+      this.#updateButtons();
+      if (this.#open.hidden) this.#openInBrowser.focus();
+    });
   }
 
   show(invoice: Invoice): void {
@@ -71,8 +83,7 @@ export class InvoiceView {
     this.#qr.replaceChildren(qrCode(`lightning:${invoice.bolt11}`.toUpperCase()));
     this.#copyButton.textContent = this.#text.copy;
     this.#status.textContent = this.#text.waiting;
-    this.#browserWallet.hidden = !window.webln;
-    this.#updateLink();
+    this.#updateButtons();
     // The person has just pressed "Zap", so ask the browser wallet straight away.
     if (window.webln) void this.#payInBrowser();
   }
@@ -82,10 +93,17 @@ export class InvoiceView {
     this.#invoice = undefined;
   }
 
-  #updateLink(): void {
+  /**
+   * Browser wallets such as Alby also pay when a "lightning:" link is clicked. Together with our own
+   * request that would be two payments of one invoice, so with a browser wallet there is no such link.
+   */
+  #updateButtons(): void {
+    const hasBrowserWallet = Boolean(window.webln);
+    const isDefault = this.#wallet.value === DEFAULT_WALLET;
+    this.#open.hidden = hasBrowserWallet && isDefault;
+    this.#openInBrowser.hidden = !this.#open.hidden;
+    this.#browserWallet.hidden = !hasBrowserWallet || isDefault;
     this.#open.href = this.#wallet.value + (this.#invoice?.bolt11 ?? "");
-    this.#open.target = this.#wallet.value.startsWith("https:") ? "_blank" : "";
-    this.#open.rel = "noopener noreferrer";
   }
 
   async #copy(): Promise<void> {
@@ -102,8 +120,9 @@ export class InvoiceView {
   async #payInBrowser(): Promise<void> {
     const { webln } = window;
     const invoice = this.#invoice;
-    if (!webln || !invoice || this.#browserWallet.disabled) return;
-    this.#browserWallet.disabled = true;
+    if (!webln || !invoice || this.#isAsking) return;
+    this.#setAsking(true);
+    this.#status.textContent = this.#text.waiting;
     try {
       await webln.enable();
       if (invoice !== this.#invoice) return;
@@ -114,8 +133,15 @@ export class InvoiceView {
         this.#status.textContent = this.#text.browserWalletFailed;
       }
     } finally {
-      this.#browserWallet.disabled = false;
+      this.#setAsking(false);
     }
+  }
+
+  /** One request at a time: a second one for the same invoice would fail, or pay it twice. */
+  #setAsking(isAsking: boolean): void {
+    this.#isAsking = isAsking;
+    this.#openInBrowser.disabled = isAsking;
+    this.#browserWallet.disabled = isAsking;
   }
 }
 

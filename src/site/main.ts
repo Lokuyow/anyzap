@@ -51,8 +51,10 @@ function show(language: Language): void {
   const sponsor = document.createElement("any-zap");
   for (const [name, value] of Object.entries(SPONSOR)) sponsor.setAttribute(name, value);
   sponsor.setAttribute("lang", language);
-  sponsor.textContent = text.sponsor;
+  sponsor.setAttribute("heading", text.ownZaps);
+  sponsor.textContent = text.zapUs;
   root.append(
+    h("div", { class: "own-zaps" }, h("section", {}, h("h2", {}, text.ownZaps), h("p", { class: "hint" }, text.ownZapsHint), sponsor)),
     h(
       "footer",
       {},
@@ -64,19 +66,15 @@ function show(language: Language): void {
         h("a", { href: `${REPOSITORY}#readme`, ...outside }, text.readme),
       ),
       h("p", {}, `${text.by} `, h("a", { href: "https://lokuyow.github.io/", ...outside }, "Lokuyow")),
-      h("p", {}, h("a", { href: "https://github.com/SamSamskies/nostr-zap", ...outside }, text.based)),
-      sponsor,
     ),
   );
 }
 
+/** The Zaps for anyzap itself. The address is the same wherever this page is opened, so that they stay together. */
 const SPONSOR = {
   show: "row",
-  target: "nevent1qqs87qxnhzxnyh2mhaw5wq3h5dr79xhfnd2xnhataxvjc20rcrjq8cck4glgv",
+  target: "https://lokuyow.github.io/anyzap/",
   to: "npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3",
-  heading: "Thanks for the Zaps!",
-  relays:
-    "wss://relay.damus.io,wss://nos.lol,wss://nostr.bitcoiner.social,wss://relay.nostr.wirednet.jp,wss://yabu.me",
 };
 
 const language = pickLanguage(undefined);

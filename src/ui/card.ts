@@ -62,8 +62,12 @@ export class ZapCard {
       h(
         "div",
         { class: "card-top" },
-        icon,
-        h("div", { class: "sender" }, name, h("div", { class: "sender-details" }, time, this.#mark, id)),
+        h(
+          "div",
+          { class: "from" },
+          icon,
+          h("div", { class: "sender" }, name, h("div", { class: "sender-details" }, time, this.#mark, id)),
+        ),
         h("div", { class: "amount" }, h("span", { class: "number" }, formatNumber(Math.floor(msats / 1000))), h("small", {}, " sats")),
       ),
       comment ? h("p", { class: "comment" }, comment) : undefined,

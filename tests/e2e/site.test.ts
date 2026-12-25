@@ -242,6 +242,54 @@ test("throws a secret key away, and says what else is wrong", async () => {
   await page.getByText("受け取るアカウントを入れてください").waitFor();
 });
 
+test("the preview never gets narrower on a wider screen, and stands apart from the rest", async () => {
+  const page = await setup(world());
+  let previous = 0;
+  for (const width of [860, 1040, 1280, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    const card = (await page.locator(".stage .card").first().boundingBox())!;
+    assert.ok(card.width >= previous && card.width > 300, `${width}px: ${card.width} after ${previous}`);
+    previous = card.width;
+  }
+  for (const width of [2560, 860, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const [bar, steps, frame] = [await box("header"), await box(".steps"), await box(".stage-page")];
+    assert.ok(frame.y - (bar.y + bar.height) >= 30, `${width}px: apart from the bar`);
+    assert.ok(width < 860 || frame.x - (steps.x + steps.width) >= 40, `${width}px: apart from the questions`);
+    assert.ok(frame.x >= 20 && frame.x + frame.width <= width - 20, `${width}px: apart from the edges`);
+    for (const name of ["明るいページ", "暗いページ"]) {
+      assert.ok((await page.locator(".pages .choice", { hasText: name }).boundingBox())!.height <= 40, `${width}px: ${name}`);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+});
+
+test("shows the Zaps for anyzap itself, and says that this is what they are", async () => {
+  const w = world();
+  const page = await setup(w);
+  const own = page.locator(".own-zaps");
+  await own.getByRole("heading", { name: "anyzapに届いたZap" }).waitFor();
+  await own.getByRole("button", { name: "anyzapにZapを送る" }).waitFor();
+  // Wherever this page is opened, they are for the published one.
+  assert.equal(await own.locator("any-zap").getAttribute("target"), "https://lokuyow.github.io/anyzap/");
+  assert.equal(await own.locator(".supporters").isVisible(), false);
+  await own.scrollIntoViewIfNeeded();
+  await shoot(page, "28-own-zaps-none");
+
+  // The test can't sign for the author, so Alice stands in.
+  const extraTags = [["a", `39735:${alice.pubkey}:https://lokuyow.github.io/anyzap`]];
+  w.relays[INBOX]!.events.push(
+    ...[21, 1000, 5000].map((sats) => receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: sats * 1000, extraTags })),
+  );
+  await own.locator("any-zap").evaluate((node, to) => node.setAttribute("to", to), npub);
+  await own.locator(".chip").nth(2).waitFor();
+  assert.equal(await own.locator(".chip").count(), 3);
+  await shoot(page, "29-own-zaps");
+  await own.locator(".supporters").click();
+  await page.locator("dialog").getByRole("heading", { name: "anyzapに届いたZap" }).waitFor();
+});
+
 test("takes the account from the extension, on a phone", async () => {
   const w = world();
   const page = await setup(w, { mobile: true });

@@ -179,6 +179,36 @@ test("the row stays one line, however many Zaps there are, and opens the list", 
   await page.locator(".dialog-list .card").nth(14).waitFor();
 });
 
+test("in a narrow place, keeps the name next to the picture and puts the amount below them", async () => {
+  const sizes = [2_100_000_000, 10_000, 1000, 21];
+  const events = sizes.map((sats, index) => zap(sats, { created_at: now() - 1000 - index * 60, comment: "Thanks a lot" }));
+  const w = world([...events, zap(10_000, { created_at: now() - 5000, sender: alice })]);
+  w.relays["wss://purplepag.es"]!.events.push(profileEvent(bob, { name: "A rather long name ".repeat(4) }, now()));
+  for (const width of [180, 240, 270, 300, 600]) {
+    const page = await w.page(browser, `<div style="width: ${width}px">${element()}</div>`);
+    await page.locator("any-zap .card").nth(4).waitFor();
+    await page.locator("any-zap").getByText("A rather long name").first().waitFor();
+    const cards = await page.locator("any-zap .card").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+        const [card, avatar, sender, amount] = [node.getBoundingClientRect(), box(".avatar"), box(".sender"), box(".amount")];
+        return {
+          isBeside: sender.left >= avatar.right && sender.top < avatar.bottom && sender.bottom > avatar.top && sender.width >= 60,
+          isBelow: amount.top >= sender.bottom,
+          fits: [avatar, sender, amount].every((part) => part.left >= card.left && part.right <= card.right) && node.scrollWidth <= node.clientWidth,
+        };
+      }),
+    );
+    for (const [index, card] of cards.entries()) {
+      assert.ok(card.isBeside && card.fits, `${width}px, card ${index}: ${JSON.stringify(card)}`);
+    }
+    if (width <= 240) assert.ok(cards.slice(0, 2).every(({ isBelow }) => isBelow));
+    if (width === 600) assert.ok(cards.every(({ isBelow }) => !isBelow));
+    await shoot(page, `42-narrow-${width}`);
+    await page.context().close();
+  }
+});
+
 test("follows the look of the page, not the setting of the visitor's system", async () => {
   const w = world(zaps(1));
   const look = (page: Page, selector: string) =>

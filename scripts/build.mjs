@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(root, "dist");
 const banner =
   "/*! anyzap | MIT License | (c) 2024 Lokuyow | https://github.com/Lokuyow/anyzap\n" +
-  "Includes parts of nostr-zap (MIT, (c) 2023 Sam Samskies) and nostr-components (MIT, (c) 2025 saiy2k), and the libraries named in THIRD_PARTY_LICENSES.txt */";
+  "Includes parts of nostr-components (MIT, (c) 2025 saiy2k), and the libraries named in THIRD_PARTY_LICENSES.txt */";
 
 const common = {
   absWorkingDir: root,
