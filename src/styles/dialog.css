@@ -323,7 +323,8 @@ header {
 }
 
 .about {
-  margin: -8px 0 -2px;
+  /* Nothing above: the form scrolls, and what is above its edge can't be reached. */
+  margin-bottom: -2px;
 
   & strong {
     display: block;

@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { naddrEncode, neventEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
-import { launch, World } from "./harness.ts";
+import { assertNothingCutOff, launch, World } from "./harness.ts";
 
 const ONE = "wss://one.test";
 const alice = person();
@@ -52,8 +52,10 @@ const targetTags = (w: World) =>
 async function pay21(page: Page) {
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await assertNothingCutOff(page);
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
+  await assertNothingCutOff(page);
 }
 
 test("one template covers every article, whatever the address bar holds", async () => {
@@ -221,6 +223,7 @@ test("a heading of the page's own can't hide which relay is zapped", async () =>
   const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}" heading="Zap relay.famous.example"`), { mobile: true });
   await page.locator(".zap-button").click();
   await page.locator("dialog .about").getByText("To relay.test", { exact: true }).waitFor();
+  await assertNothingCutOff(page);
   await shoot(page, "33-heading");
 });
 

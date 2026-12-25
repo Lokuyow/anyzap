@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { neventEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
-import { launch, World } from "./harness.ts";
+import { assertNothingCutOff, launch, World } from "./harness.ts";
 
 const DAMUS = "wss://relay.damus.io";
 const INBOX = "wss://inbox.test";
@@ -309,11 +309,13 @@ test("a shared link opens the form, names the real recipient, and shows the Zap 
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
   await page.getByRole("button", { name: "21 satsを送る" }).click();
+  await assertNothingCutOff(page);
   await page.locator(".invoice-view").waitFor();
   w.payLastOrder(DAMUS);
   await page.getByText("Zapが届きました").waitFor();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator(".share .amount .number").allInnerTexts(), ["21"]);
+  await assertNothingCutOff(page);
   await page.getByText("Good morning, this is the post").first().waitFor();
   await page.locator(".share .person-name").getByText("Alice").waitFor();
   assert.equal(await page.getByText("リンクを作った人が決めています").count(), 0);
