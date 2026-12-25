@@ -103,7 +103,6 @@ const ja = {
 
   zapFor: "Zapの宛先",
   recipient: "受け取る人",
-  chosen: "受け取る人は、このリンクを作った人が決めています。宛先の持ち主とは限らないので、送る前に確かめてください。",
   badLink: "このリンクは正しくないか、途中で切れています。送ってくれた人に確かめてください。",
   makeYours: "自分のリンクを作る",
 };
@@ -208,8 +207,6 @@ const en: SiteText = {
 
   zapFor: "Zap for",
   recipient: "Who receives it",
-  chosen:
-    "Whoever made this link chose the recipient. That may not be the owner of what you are zapping, so check before you send.",
   badLink: "This link isn't valid, or a part of it is missing. Ask whoever sent it to you.",
   makeYours: "Make your own link",
 };

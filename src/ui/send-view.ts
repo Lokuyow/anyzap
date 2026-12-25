@@ -3,6 +3,7 @@ import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
 import type { Profile, ProfileStore } from "../profiles.ts";
 import type { Doubt } from "../recipient.ts";
+import { shorten } from "../target.ts";
 import type { Text } from "../text.ts";
 import { AmountInput } from "./amount-input.ts";
 import { AmountScale } from "./amount-scale.ts";
@@ -53,7 +54,6 @@ export class SendView {
   readonly #error = h("p", { class: "error", role: "alert" });
   readonly #action = h("span");
   readonly #submit = h("button", { type: "submit", class: "zap-button wide", disabled: true }, bolt(), this.#action);
-  readonly #doubtNote = h("p", { hidden: true });
   readonly #splitNote = h("p", { hidden: true });
   /** Says what everyone will see, before the Zap is sent. */
   readonly #publicNote = h("p", { role: "status" });
@@ -62,6 +62,7 @@ export class SendView {
   /** Whether it is still being checked who the recipient is. */
   #isChecking = false;
   #provider: ZapProvider | undefined;
+  #npub: string | undefined;
   #busy = false;
   #canSign = false;
   /** Something was entered, so what the form says about the name may have been read. */
@@ -110,7 +111,7 @@ export class SendView {
       this.#fields,
       this.#error,
       this.#submit,
-      h("div", { class: "fine" }, this.#splitNote, this.#doubtNote, this.#publicNote),
+      h("div", { class: "fine" }, this.#splitNote, this.#publicNote),
     );
     this.element.addEventListener("input", () => (this.#touched = true));
     this.element.addEventListener("submit", (event) => {
@@ -161,9 +162,13 @@ export class SendView {
     this.#touched = false;
   }
 
-  setProfile(profile: Profile, npub: string): void {
-    // Anyone can call themselves anything, so lead to the account itself.
+  /** Anyone can call themselves anything, so the name leads to the account itself. */
+  setRecipient(npub: string): void {
+    this.#npub = npub;
     this.#name.href = `https://njump.me/${npub}`;
+  }
+
+  setProfile(profile: Profile): void {
     this.#name.classList.remove("skeleton");
     this.#name.textContent = profile.name ?? this.#text.nameless;
     this.#name.title = profile.name ?? "";
@@ -190,18 +195,15 @@ export class SendView {
     this.#update();
   }
 
-  /** Says why the money may go to somebody else than expected. Where that can deceive, the sender has to agree first. */
+  /** Says why the money may go to somebody else than expected. The sender has to agree first. */
   setDoubt(doubt: Doubt | undefined): void {
     const { doubts, confirmContact } = this.#text;
     this.#isChecking = false;
     // They agreed to what was said before.
     if (doubt !== this.#doubt) this.#confirm.checked = false;
     this.#doubt = doubt;
-    const isNote = doubt === "chosen";
-    this.#doubtNote.hidden = !isNote;
-    this.#doubtNote.textContent = isNote ? doubts.chosen : "";
-    this.#consent.hidden = !doubt || isNote;
-    if (doubt && !isNote) {
+    this.#consent.hidden = !doubt;
+    if (doubt) {
       const label = h("label", { class: "check" }, this.#confirm, confirmContact);
       this.#consent.replaceChildren(h("p", {}, doubts[doubt]), label);
     }
@@ -218,7 +220,9 @@ export class SendView {
 
   showError(message: string): void {
     this.#name.classList.remove("skeleton");
-    if (this.#name.textContent === "...") this.#name.textContent = "";
+    if (this.#name.textContent === "...") this.#name.textContent = this.#npub ? this.#text.nameless : "";
+    // Without a profile or a wallet, this still says who it is.
+    if (!this.#provider && this.#npub) this.#address.textContent = shorten(this.#npub);
     this.#error.textContent = message;
   }
 

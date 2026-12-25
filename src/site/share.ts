@@ -6,7 +6,6 @@ import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
 import { describeTarget, parseTarget } from "../target.ts";
 import { textFor, type Language } from "../text.ts";
-import { recipientNote } from "../ui/dialog.ts";
 import { PersonCard } from "./person.ts";
 import { fromLink, toAttributes, type Settings } from "./settings.ts";
 import { siteText } from "./text.ts";
@@ -37,16 +36,15 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
   if (type === "event" || type === "address") showExcerpt(settings, title, abort.signal);
 
   const person = new PersonCard(text, textFor(language));
-  const note = h("p", { class: "note", hidden: !npub || type === "relay" }, npub ? text.chosen : "");
+  /** Only a relay can say that it belongs to somebody else. */
+  const note = h("p", { class: "note", hidden: true });
   person.check(id, npub, relays, {
     onDoubt: (doubt) => {
-      if (!npub) return;
-      // A relay can name its administrator, so there is more to say than that the link chose somebody.
-      if (doubt === "otherAdmin" || doubt === "unknownAdmin") note.textContent = textFor(language).doubts[doubt];
-      note.hidden = !doubt;
+      if (doubt !== "otherAdmin" && doubt !== "unknownAdmin") return;
+      note.textContent = textFor(language).doubts[doubt];
+      note.hidden = false;
     },
   });
-  recipientNote.isShownByPage = true;
   const widget = document.createElement(TAG);
   const attributes = toAttributes({ ...settings, perPage: false, show: "list" });
   for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
@@ -66,7 +64,6 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
       makeYours,
     ),
     close() {
-      recipientNote.isShownByPage = false;
       abort.abort();
     },
   };
