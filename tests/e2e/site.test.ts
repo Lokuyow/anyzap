@@ -91,7 +91,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   assert.match(await code(page), /show="button"/);
   await page.getByRole("button", { name: "元に戻す" }).click();
   assert.doesNotMatch(await code(page), /color=/);
-  await page.getByLabel("ページごとに分ける").check();
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "QRを画像で保存" }).click();
@@ -118,7 +118,10 @@ test("asks who receives the Zaps of a web page, and covers every article with on
   await recipient(page).fill(npub);
   await page.getByText("Zapを受け取れます。").waitFor();
   assert.match(await code(page), /target="https:\/\/example.com\/post"\n {2}to="npub1/);
-  await page.getByLabel("コードを貼ったページごとに分ける").check();
+  const question = page.locator("fieldset");
+  await question.getByText("どのページへのZapにしますか？").waitFor();
+  assert.ok(await question.getByLabel("上に入れたURL").isChecked());
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
   assert.match(await code(page), new RegExp(`target="page"\n  to="${npub}"`));
   assert.match(await link(page), /#target=https:\/\/example.com\/post&to=npub1/);
 
@@ -127,7 +130,9 @@ test("asks who receives the Zaps of a web page, and covers every article with on
   await page.getByText("Nostrのアカウントです。").waitFor();
   await recipient(page).fill("");
   await page.waitForTimeout(400);
-  await page.getByLabel("コードを貼ったページごとに分ける").check();
+  await question.getByText("何へのZapにしますか？").waitFor();
+  assert.ok(await question.getByLabel("上に入れたアカウント").isChecked());
+  await page.getByLabel("コードを貼ったそれぞれのページ").check();
   assert.match(await code(page), new RegExp(`target="page"\n  to="${npub}"`));
   assert.match(await link(page), new RegExp(`#target=${npub}(&relays.*)?$`));
 });

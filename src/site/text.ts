@@ -31,10 +31,11 @@ const ja = {
   unknown: "読み取れませんでした。npub、note、nevent、naddr、Webページやリレーのアドレスを貼れます。",
   secret:
     "それは秘密鍵です。入力欄から消しました。どこにも送っていませんが、秘密鍵はどのサイトにも貼らないでください。使うのはnpubで始まる公開鍵です。",
-  scope: "Zapをどう数えますか？",
-  wholeAccount: "このアカウント宛てを全部まとめる",
-  thisPage: "このページだけ",
-  eachPage: "コードを貼ったページごとに分ける",
+  pageScope: "どのページへのZapにしますか？",
+  accountScope: "何へのZapにしますか？",
+  thisPage: "上に入れたURL",
+  thisAccount: "上に入れたアカウント",
+  eachPage: "コードを貼ったそれぞれのページ（ブログ向け）",
   eachPageHint: "ブログのテンプレートに1回貼れば、記事ごとに集まります。",
 
   who: "2. だれが受け取りますか？",
@@ -121,10 +122,11 @@ const en: SiteText = {
   unknown: "Couldn't read this. You can paste an npub, note, nevent or naddr, or the address of a web page or relay.",
   secret:
     "That is a secret key. It was removed from the field and sent nowhere, but never paste it into any site. What you need is the public key, which starts with npub.",
-  scope: "How should Zaps be counted?",
-  wholeAccount: "Everything sent to this account",
-  thisPage: "For this page only",
-  eachPage: "Separately for each page that has the code",
+  pageScope: "Which page are the Zaps for?",
+  accountScope: "What are the Zaps for?",
+  thisPage: "The address entered above",
+  thisAccount: "The account entered above",
+  eachPage: "Each page that has the code (for blogs)",
   eachPageHint: "Paste it once into your blog's template, and every article collects its own Zaps.",
 
   who: "2. Who receives the Zaps?",

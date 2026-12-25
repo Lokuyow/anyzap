@@ -214,13 +214,14 @@ export class SetupPage {
   }
 
   #showScopes(): void {
-    const { scope, wholeAccount, thisPage, eachPage, eachPageHint } = this.#text;
+    const { pageScope, accountScope, thisPage, thisAccount, eachPage, eachPageHint } = this.#text;
     const type = this.#target?.type;
     this.#scope.hidden = type !== "profile" && type !== "page";
     if (this.#scope.hidden) return;
-    const options = [[type === "page" ? thisPage : wholeAccount, false], [eachPage, true]] as const;
+    const isPage = type === "page";
+    const options = [[isPage ? thisPage : thisAccount, false], [eachPage, true]] as const;
     this.#scope.replaceChildren(
-      h("legend", {}, scope),
+      h("legend", {}, isPage ? pageScope : accountScope),
       ...choices("scope", options, this.#perPage, (value) => {
         this.#perPage = value;
         this.#update();
