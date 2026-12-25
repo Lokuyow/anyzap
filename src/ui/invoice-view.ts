@@ -19,21 +19,15 @@ export class InvoiceView {
   readonly #due = h("div", {}, this.#payee, h("div", { class: "amount" }, this.#amount, h("small", {}, " sats")));
   readonly #qr = h("div", { class: "qr", onclick: () => this.#copy() });
   readonly #copyButton = h("button", { type: "button", class: "secondary-button", onclick: () => this.#copy() });
-  readonly #browserWallet = h("button", {
-    type: "button",
-    class: "secondary-button",
-    onclick: () => this.#payInBrowser(),
-  });
-  readonly #wallet = h("select", { name: "wallet" });
-  readonly #open = h("a", { class: "zap-button" });
-  /** Takes the place of the link when the default wallet is the one in the browser. */
-  readonly #openInBrowser = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
+  readonly #browserWallet = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
+  readonly #defaultWallet = h("option", { value: DEFAULT_WALLET });
+  readonly #wallet = h("select", { name: "wallet" }, this.#defaultWallet);
+  readonly #open = h("a");
   readonly #status = h("p", { class: "status", role: "status" });
   readonly #text: Text;
   readonly #amountColors: boolean;
   readonly #onPaid: () => void;
   #invoice: Invoice | undefined;
-  #isAsking = false;
 
   readonly element = h(
     "div",
@@ -41,9 +35,9 @@ export class InvoiceView {
     this.#due,
     this.#qr,
     this.#status,
-    h("div", { class: "pay-row" }, this.#wallet, this.#open, this.#openInBrowser),
-    this.#copyButton,
     this.#browserWallet,
+    h("div", { class: "pay-row" }, this.#wallet, this.#open),
+    this.#copyButton,
   );
 
   /** `onPaid` is called when the browser wallet says that the payment went through. */
@@ -55,22 +49,18 @@ export class InvoiceView {
     this.#qr.setAttribute("aria-hidden", "true");
     this.#browserWallet.textContent = text.browserWallet;
     this.#open.textContent = text.openWallet;
-    this.#openInBrowser.textContent = text.openWallet;
 
-    const wallets = [[text.defaultWallet, DEFAULT_WALLET] as const, ...WALLETS];
-    this.#wallet.append(...wallets.map(([name, prefix]) => h("option", { value: prefix }, name)));
+    this.#wallet.append(...WALLETS.map(([name, prefix]) => h("option", { value: prefix }, name)));
     this.#wallet.setAttribute("aria-label", text.wallet);
     const saved = readSetting(WALLET_KEY);
-    if (wallets.some(([, prefix]) => prefix === saved)) this.#wallet.value = saved!;
+    if (WALLETS.some(([, prefix]) => prefix === saved)) this.#wallet.value = saved!;
     this.#wallet.addEventListener("change", () => this.#updateButtons());
-    for (const button of [this.#open, this.#openInBrowser]) {
-      button.addEventListener("click", () => saveSetting(WALLET_KEY, this.#wallet.value));
-    }
+    this.#open.addEventListener("click", () => saveSetting(WALLET_KEY, this.#wallet.value));
     // The browser wallet may have started since the invoice was shown.
     this.#open.addEventListener("pointerenter", () => this.#updateButtons());
     this.#open.addEventListener("focus", () => {
       this.#updateButtons();
-      if (this.#open.hidden) this.#openInBrowser.focus();
+      if (this.#open.hidden) this.#browserWallet.focus();
     });
   }
 
@@ -84,8 +74,6 @@ export class InvoiceView {
     this.#copyButton.textContent = this.#text.copy;
     this.#status.textContent = this.#text.waiting;
     this.#updateButtons();
-    // The person has just pressed "Zap", so ask the browser wallet straight away.
-    if (window.webln) void this.#payInBrowser();
   }
 
   /** Forgets the invoice, so that a browser wallet that is still starting up doesn't pay it. */
@@ -94,15 +82,15 @@ export class InvoiceView {
   }
 
   /**
-   * Browser wallets such as Alby also pay when a "lightning:" link is clicked. Together with our own
-   * request that would be two payments of one invoice, so with a browser wallet there is no such link.
+   * Browser wallets such as Alby also pay when a "lightning:" link is clicked. Next to our own button
+   * that could be two payments of one invoice, so with a browser wallet there is no such link.
    */
   #updateButtons(): void {
     const hasBrowserWallet = Boolean(window.webln);
-    const isDefault = this.#wallet.value === DEFAULT_WALLET;
-    this.#open.hidden = hasBrowserWallet && isDefault;
-    this.#openInBrowser.hidden = !this.#open.hidden;
-    this.#browserWallet.hidden = !hasBrowserWallet || isDefault;
+    this.#browserWallet.hidden = !hasBrowserWallet;
+    this.#defaultWallet.textContent = hasBrowserWallet ? this.#text.otherWallet : this.#text.defaultWallet;
+    this.#open.hidden = hasBrowserWallet && this.#wallet.value === DEFAULT_WALLET;
+    this.#open.className = hasBrowserWallet ? "secondary-button" : "zap-button";
     this.#open.href = this.#wallet.value + (this.#invoice?.bolt11 ?? "");
   }
 
@@ -117,11 +105,16 @@ export class InvoiceView {
     setTimeout(() => (this.#copyButton.textContent = this.#text.copy), 2000);
   }
 
+  /**
+   * Only when the person presses the button for it. A wallet can have a budget for a site, and then
+   * pays without asking them.
+   */
   async #payInBrowser(): Promise<void> {
     const { webln } = window;
     const invoice = this.#invoice;
-    if (!webln || !invoice || this.#isAsking) return;
-    this.#setAsking(true);
+    if (!webln || !invoice) return;
+    // One request at a time: a second one for the same invoice would fail, or pay it twice.
+    this.#browserWallet.disabled = true;
     this.#status.textContent = this.#text.waiting;
     try {
       await webln.enable();
@@ -133,15 +126,8 @@ export class InvoiceView {
         this.#status.textContent = this.#text.browserWalletFailed;
       }
     } finally {
-      this.#setAsking(false);
+      this.#browserWallet.disabled = false;
     }
-  }
-
-  /** One request at a time: a second one for the same invoice would fail, or pay it twice. */
-  #setAsking(isAsking: boolean): void {
-    this.#isAsking = isAsking;
-    this.#openInBrowser.disabled = isAsking;
-    this.#browserWallet.disabled = isAsking;
   }
 }
 

@@ -598,8 +598,8 @@ pre {
   overflow-wrap: anywhere;
   text-decoration: none;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 
   &:hover {
     text-decoration: underline;

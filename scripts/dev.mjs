@@ -16,11 +16,12 @@ const types = {
   ".css": "text/css; charset=utf-8",
   ".ico": "image/x-icon",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
 };
 
 createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname.replace(/\/$/, "/index.html");
-  if (!/^\/(index\.html|zap\/index\.html|assets\/[\w.]+)$/.test(pathname)) {
+  if (!/^\/(index\.html|zap\/index\.html|assets\/[\w.-]+)$/.test(pathname)) {
     response.writeHead(404).end();
     return;
   }

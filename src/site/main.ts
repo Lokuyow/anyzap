@@ -45,7 +45,6 @@ function show(language: Language): void {
     ? h("header", { class: "slim" }, bar)
     : h("header", {}, bar, h("h1", {}, h("span", {}, first), " ", h("span", {}, second)), h("p", {}, text.tagline));
   root.replaceChildren(hero, page);
-  shared?.start();
   if (isShare) return;
 
   const sponsor = document.createElement("any-zap");
@@ -79,4 +78,5 @@ const SPONSOR = {
 
 const language = pickLanguage(undefined);
 show(language);
-if (isShare) window.addEventListener("hashchange", () => show(document.documentElement.lang as Language));
+// Another link in the same tab starts afresh, so that no form for the previous recipient stays open.
+if (isShare) window.addEventListener("hashchange", () => document.location.reload());

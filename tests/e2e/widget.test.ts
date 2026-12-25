@@ -137,6 +137,7 @@ test("signs with the extension, and pays with WebLN", async () => {
   assert.ok(await page.getByLabel("Zap anonymously").isVisible());
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
   await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await payButton(page).click();
   await page.getByText("Payment sent.").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
   assert.equal(await page.evaluate(() => (window as unknown as { paid: string }).paid), w.orders[0]!.invoice);
@@ -147,9 +148,9 @@ test("signs with the extension, and pays with WebLN", async () => {
 
 /** A browser wallet that, like Alby, also pays when a "lightning:" link is clicked, and shows an alert if that fails. */
 function linkPayingWallet(): void {
-  const state = { asked: [] as string[], answer: (_isPaid: boolean): void => {} };
+  const state = { enabled: 0, asked: [] as string[], answer: (_isPaid: boolean): void => {} };
   const webln = {
-    enable: async () => {},
+    enable: async () => void state.enabled++,
     sendPayment: (invoice: string) => {
       state.asked.push(invoice);
       return new Promise((resolve, reject) => {
@@ -185,7 +186,9 @@ async function openInvoice(page: Page): Promise<void> {
   await page.getByText("Waiting for the payment...").waitFor();
 }
 
-test("asks a browser wallet that also pays links only once per invoice, and again after a refusal", async () => {
+const payButton = (page: Page) => page.getByRole("button", { name: "Pay with the browser wallet" });
+
+test("asks the browser wallet only when its button is pressed, once at a time, and again after a refusal", async () => {
   const w = world();
   const page = await w.page(browser, listButton);
   const alerts: string[] = [];
@@ -197,54 +200,59 @@ test("asks a browser wallet that also pays links only once per invoice, and agai
   await page.evaluate(() => (window as any).startWallet());
   await openInvoice(page);
   const { invoice } = w.orders[0]!;
-
-  const open = page.locator(".pay-row .zap-button:visible");
-  assert.equal(await open.textContent(), "Open wallet");
-  assert.ok(await open.isDisabled());
-  await open.click({ force: true });
+  // The wallet may pay without asking, so it must not even be woken up by the invoice alone.
   await page.locator(".invoice-view .qr").click();
-  assert.deepEqual(await asked(page), [invoice]);
-  assert.equal(await page.getByRole("button", { name: "Pay with the browser wallet" }).count(), 0);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await asked(page), []);
+  assert.equal(await page.evaluate(() => (window as any).wallet.enabled), 0);
+  // It would also pay if this link were pressed.
+  const open = page.locator(".pay-row a:visible");
+  assert.equal(await open.count(), 0);
   await shoot(page, "3-invoice-browser-wallet");
 
+  await payButton(page).dblclick();
+  assert.ok(await payButton(page).isDisabled());
+  assert.deepEqual(await asked(page), [invoice]);
   await answer(page, false);
   await page.getByText("The browser wallet didn't pay.").waitFor();
-  await open.dblclick();
-  assert.deepEqual(await asked(page), [invoice, invoice]);
-  await page.getByText("Waiting for the payment...").waitFor();
 
-  // Another wallet keeps its link, with the browser wallet as a button of its own.
+  // Another wallet has a link next to it.
   await page.getByLabel("Lightning wallet").selectOption({ label: "BlueWallet" });
   assert.equal(await open.getAttribute("href"), `bluewallet:lightning:${invoice}`);
-  assert.ok(await page.getByRole("button", { name: "Pay with the browser wallet" }).isDisabled());
-  await answer(page, false);
-  await page.getByRole("button", { name: "Pay with the browser wallet" }).click();
-  assert.deepEqual(await asked(page), [invoice, invoice, invoice]);
+  await shoot(page, "3-invoice-another-wallet");
+  await page.getByLabel("Lightning wallet").selectOption({ label: "Another wallet" });
+  assert.equal(await open.count(), 0);
 
+  await payButton(page).click();
+  await page.getByText("Waiting for the payment...").waitFor();
+  assert.deepEqual(await asked(page), [invoice, invoice]);
   await answer(page, true);
   await page.getByText("Payment sent.").waitFor();
   assert.deepEqual(alerts, []);
 });
 
 for (const how of ["mouse", "keyboard"]) {
-  test(`asks a browser wallet that starts late only once per invoice (${how})`, async () => {
+  test(`has no link that a browser wallet would pay as well, once one has started late (${how})`, async () => {
     const w = world();
     const page = await w.page(browser, listButton);
     await page.evaluate(linkPayingWallet);
     await openInvoice(page);
     const { invoice } = w.orders[0]!;
-    assert.equal(await page.locator(".pay-row a").getAttribute("href"), `lightning:${invoice}`);
+    const open = page.locator(".pay-row a");
+    assert.equal(await open.getAttribute("href"), `lightning:${invoice}`);
+    assert.equal(await payButton(page).count(), 0);
     await page.evaluate(() => (window as any).startWallet());
-    assert.deepEqual(await asked(page), []);
 
     if (how === "mouse") {
-      const box = (await page.locator(".pay-row .zap-button:visible").boundingBox())!;
+      const box = (await open.boundingBox())!;
       await page.mouse.move(box.x + 20, box.y + 20);
-      await page.mouse.dblclick(box.x + 20, box.y + 20);
+      assert.equal(await open.isVisible(), false);
+      assert.deepEqual(await asked(page), []);
+      await payButton(page).click();
     } else {
       await page.getByLabel("Lightning wallet").focus();
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Enter");
+      assert.deepEqual(await asked(page), []);
       await page.keyboard.press("Enter");
     }
     assert.deepEqual(await asked(page), [invoice]);
@@ -290,7 +298,7 @@ test("doesn't pay when the person goes back before the browser wallet is ready",
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
   await page.getByRole("button", { name: "Send 21 sats" }).click();
-  await page.getByText("Waiting for the payment...").waitFor();
+  await payButton(page).click();
   await page.getByRole("button", { name: "Back" }).click();
   await page.waitForTimeout(1200);
   assert.equal(await page.evaluate(() => "paid" in window), false);
