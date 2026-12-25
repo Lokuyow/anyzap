@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { neventEncode, npubEncode, nprofileEncode, nsecEncode } from "nostr-tools/nip19";
 import { recognize } from "../../src/site/recognize.ts";
-import { fromLink, toCode, toLink, type EmbedSettings } from "../../src/site/settings.ts";
+import { cleanLabel, fromLink, MAX_LABEL, toCode, toLink, type EmbedSettings } from "../../src/site/settings.ts";
 import { person } from "../fixtures.ts";
 
 const alice = person();
@@ -84,6 +84,7 @@ test("puts the settings into a link and reads them back", () => {
     npub,
     relays: ["wss://one.test", "wss://two.test/inbox"],
     color: "#ff0000",
+    label: "応援する & <b>+1 ⚡",
   };
   const link = new URL(toLink(PAGE, all));
   assert.equal(link.origin + link.pathname + link.search, PAGE.href);
@@ -93,7 +94,21 @@ test("puts the settings into a link and reads them back", () => {
     npub: undefined,
     relays: [],
     color: undefined,
+    label: undefined,
   });
+  assert.doesNotMatch(toLink(PAGE, { id: npub, relays: [], label: undefined }), /label/);
+});
+
+test("takes the text of a button as one short line of plain text", () => {
+  assert.equal(cleanLabel(" 応援\n\tする\u0000\u2028! "), "応援 する !");
+  assert.equal(cleanLabel("a\u202eb\u2066c\u200fd\u200be"), "abcde");
+  assert.equal(cleanLabel("👨‍👩‍👧 ❤️ e\u0301"), "👨‍👩‍👧 ❤️ e\u0301");
+  assert.equal(cleanLabel(`e${"\u0301".repeat(20)}x`), `e${"\u0301".repeat(3)}x`);
+  for (const nothing of ["", "  ", "\u200b\u202e", "\u200d", "\u3164"]) assert.equal(cleanLabel(nothing), undefined);
+  // What fits into the field stays whole, and an emoji isn't cut in half.
+  assert.equal(cleanLabel("寿".repeat(MAX_LABEL)), "寿".repeat(MAX_LABEL));
+  assert.equal(cleanLabel("寿".repeat(MAX_LABEL + 1)), "寿".repeat(MAX_LABEL));
+  assert.equal(cleanLabel(`${"寿".repeat(MAX_LABEL - 1)}🎄`), "寿".repeat(MAX_LABEL - 1));
 });
 
 test("refuses a link whose target or recipient isn't clear, and ignores what it doesn't know", () => {
@@ -111,7 +126,7 @@ test("refuses a link whose target or recipient isn't clear, and ignores what it 
 
   const relays = ["wss://ok.test", "ws://plain.test", "wss://localhost", "https://x.test", ...Array.from({ length: 20 }, (_, i) => `wss://r${i}.test`)];
   const read = fromLink(`#target=${nprofileEncode({ pubkey: alice.pubkey })}&relays=${relays}&color=red;x&title=Red+Cross&label=x`)!;
-  assert.deepEqual(Object.keys(read).sort(), ["color", "id", "npub", "relays"]);
+  assert.deepEqual(Object.keys(read).sort(), ["color", "id", "label", "npub", "relays"]);
   assert.equal(read.color, undefined);
   assert.equal(read.relays.length, 8);
   assert.equal(read.relays[0], "wss://ok.test");
