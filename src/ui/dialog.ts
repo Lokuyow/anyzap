@@ -104,9 +104,11 @@ export class ZapDialog implements ZapDialogHandle {
       },
     });
 
+    // Whoever placed the button can write any heading, so the form itself says which site or relay it is for.
+    const hidesTarget = options.heading?.trim() && (about.type === "page" || about.type === "relay");
     this.#views = {
       list: h("div", { class: "view" }, this.#list.element, h("div", { class: "footer" }, this.#zapButton)),
-      send: h("div", { class: "view" }, this.#send.element),
+      send: h("div", { class: "view" }, hidesTarget ? h("p", { class: "zapped-address" }, text.titleTo(about.label)) : undefined, this.#send.element),
       invoice: h("div", { class: "view" }, this.#invoice.element),
     };
     for (const view of Object.values(this.#views)) view.tabIndex = -1;

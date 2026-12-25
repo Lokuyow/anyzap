@@ -46,7 +46,7 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | `relays` | (Optional) Comma-separated relays. Received Zaps are read from them, and the receipts of new Zaps are requested on them. |
 | `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
 | `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |
-| `heading` | (Optional) Heading of the dialog. By default the shortened target. |
+| `heading` | (Optional) Heading of the dialog. By default the shortened target. For a web page or relay, the form still says its address. |
 | `color` | (Optional) Color of the main buttons, as `#rgb` or `#rrggbb`. |
 | `amount-colors` | (Optional) `false` turns off the colors by amount. |
 | `anonymous` | (Optional) Ticks "Zap anonymously" from the start. |
@@ -92,7 +92,7 @@ Anyone can make a button, also one whose Zaps go to somebody else. A recipient o
 
 ### What visitors' browsers connect to
 
-The relays, the profile relays, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+The relays, the profile relays, a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
 
 ### Links from the setup page
 

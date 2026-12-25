@@ -170,6 +170,10 @@ export function shortenEnd(text: string, maximum: number): string {
   return characters.length > maximum ? `${characters.slice(0, maximum - 1).join("")}…` : text;
 }
 
+/** Leaves out the middle of a very long address, because its end says whose it is. */
+export const shortenMiddle = (address: string, maximum: number, end: number): string =>
+  address.length > maximum ? `${address.slice(0, maximum - end - 1)}…${address.slice(-end)}` : address;
+
 /** Says what went wrong, with the wallet's own words if it gave any. */
 export function explain(error: unknown, text: Text): string {
   if (!(error instanceof ZapError)) return text.unknownError;

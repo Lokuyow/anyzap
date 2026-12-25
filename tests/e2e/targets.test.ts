@@ -212,6 +212,15 @@ test("waits for a slow relay to name its administrator, but shows its Zaps meanw
   assert.ok(await submit.isEnabled());
 });
 
+test("a heading of the page's own can't hide which relay is zapped", async () => {
+  const w = world();
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}" heading="Zap relay.famous.example"`), { mobile: true });
+  await page.locator(".zap-button").click();
+  await page.locator("dialog").getByText("To relay.test", { exact: true }).waitFor();
+  await shoot(page, "33-heading");
+});
+
 test("a relay that never answers can still be zapped, once that is confirmed", async () => {
   const w = world();
   w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
@@ -232,7 +241,9 @@ test("says that whoever placed the button chose the recipient, unless that is th
   const shared = sign(carol, { kind: 1, content: "For Alice", tags: [["zap", alice.pubkey, "", "1"]] });
   const article = sign(alice, { kind: 30023, content: "An article", tags: [["d", "x"]] });
   const elsewhere = sign(alice, { kind: 1, content: "Only on Alice's own relay" });
-  w.relays[ONE]!.events.push(post, other, shared, article);
+  // A relay can send anything, but only a valid signature shows who wrote it.
+  const forged = { ...sign(carol, { kind: 1, content: "Not by Alice" }), pubkey: alice.pubkey };
+  w.relays[ONE]!.events.push(post, other, shared, article, forged);
   w.relays["wss://purplepag.es"]!.events.push(sign(alice, { kind: 10002, tags: [["r", "wss://home.test"]] }));
   w.relays["wss://home.test"] = { events: [elsewhere] };
   const event = ({ id }: { id: string }, author?: string) => neventEncode({ id, author });
@@ -242,6 +253,7 @@ test("says that whoever placed the button chose the recipient, unless that is th
     ["somebody else's post", event(other), true],
     // The identifier can name any author, so it proves nothing.
     ["somebody else's post under a wrong name", event(other, alice.pubkey), true],
+    ["a post with a forged author", event(forged), true],
     ["a post that isn't found", event({ id: "ab".repeat(32) }), true],
     ["the account itself", npub, false],
     ["the author's post", event(post), false],

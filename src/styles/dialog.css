@@ -108,6 +108,16 @@ header {
   }
 }
 
+.zapped-address {
+  margin: 0 16px;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .close-button,
 .back-button {
   position: absolute;

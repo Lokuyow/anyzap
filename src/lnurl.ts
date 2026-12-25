@@ -1,6 +1,7 @@
 import { bech32 } from "@scure/base";
 import { LNURL_TIMEOUT_MS } from "./config.ts";
 import type { Profile } from "./profiles.ts";
+import { shortenMiddle } from "./text.ts";
 import type { NostrEvent } from "./types.ts";
 
 export type ZapErrorCode =
@@ -51,11 +52,7 @@ const LIGHTNING_ADDRESS = /^([a-z0-9._+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)
 const MAX_LABEL_LENGTH = 90;
 const LABEL_END_LENGTH = 50;
 
-/** Leaves out the middle of a very long address, because its end says whose server gets the money. */
-const shortenAddress = (address: string): string =>
-  address.length > MAX_LABEL_LENGTH
-    ? `${address.slice(0, MAX_LABEL_LENGTH - LABEL_END_LENGTH - 1)}…${address.slice(-LABEL_END_LENGTH)}`
-    : address;
+const shortenAddress = (address: string): string => shortenMiddle(address, MAX_LABEL_LENGTH, LABEL_END_LENGTH);
 
 /** Returns the LNURL-pay address of a profile, or undefined if it has no valid one. */
 export function payEndpoint(profile: Pick<Profile, "lud16" | "lud06">): { url: string; label: string } | undefined {

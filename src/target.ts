@@ -1,6 +1,7 @@
 import { decode } from "nostr-tools/nip19";
 import { LNURL_TIMEOUT_MS } from "./config.ts";
 import { ZapError } from "./lnurl.ts";
+import { shortenMiddle } from "./text.ts";
 import type { Filter } from "./types.ts";
 
 /** What is zapped: a person, one event, an addressable event, a web page, or a relay. */
@@ -116,9 +117,15 @@ function externalTarget(type: "page" | "relay", url: string, recipient: string):
   };
 }
 
+/** The title is one line on a phone. It must not hide that "relay.example.com.other.test" belongs to other.test. */
+const MAX_HOST_LENGTH = 36;
+const HOST_END_LENGTH = 24;
+
 const describeExternal = (url: string) => {
   const address = url.replace(/^\w+:\/\//, "");
-  return { label: readable(address), link: `https://${address}` };
+  const [host] = address.split(/[/?#]/, 1) as [string];
+  const label = shortenMiddle(host, MAX_HOST_LENGTH, HOST_END_LENGTH) + readable(address.slice(host.length));
+  return { label, link: `https://${address}` };
 };
 
 /** Turns "%E8%A8%98" back into letters, unless that hides something or changes the direction of the text. */

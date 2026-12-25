@@ -85,6 +85,8 @@ test("keeps what is zapped apart from who receives it", () => {
   assert.equal(describeTarget("https://example.com/%E2%80%AEmoc").label, "example.com/%E2%80%AEmoc");
   assert.equal(describeTarget("https://example.com/%E8").label, "example.com/%E8");
   assert.equal(describeTarget("wss://relay.example.com/").type, "relay");
+  // A long host keeps its end, which says whose it is.
+  assert.equal(describeTarget(`wss://relay.example.com.${"a".repeat(50)}.other.test/x`).label, "relay.examp…aaaaaaaaaaaaa.other.test/x");
   for (const wrong of [nsecEncode(alice.secret), "javascript:alert(1)", "ftp://example.com", "hello", ""]) {
     assert.throws(() => describeTarget(wrong));
   }
