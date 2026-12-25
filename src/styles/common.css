@@ -251,6 +251,8 @@ time,
   overflow-wrap: anywhere;
   font-weight: 500;
   white-space: pre-wrap;
+  /* No last line of a single letter, where the browser can. */
+  text-wrap: pretty;
 }
 
 .reference {

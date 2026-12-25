@@ -4,8 +4,8 @@ import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
-  headline: ["あなたのページに、", "Zapが届く場所を。"],
-  tagline: "選ぶだけで、貼るコードか、配れるリンクができます。ログインも、Nostrへの投稿も要りません。",
+  headline: ["何にでもZapできる", "ボタンを作る。"],
+  tagline: "IDかURLを入れると、埋め込みコードとリンクができます。ログイン不要。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
 
@@ -65,6 +65,11 @@ const ja = {
     row: "1行に並べる",
     button: "ボタンだけ",
   } satisfies Record<Show, string>,
+  showHints: {
+    list: "届いたZapが、ページの中に縦に並びます。",
+    row: "並んだZapを押すと、一覧がダイアログで開きます。",
+    button: "押すと、届いたZapの一覧と送る画面がダイアログで開きます。",
+  } satisfies Record<Show, string>,
   label: "ボタンの文字",
   labelHint: (standard: string) => `空のままなら「${standard}」になります。`,
   color: "ボタンの色",
@@ -107,8 +112,8 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
-  headline: ["A place for Zaps,", "on your own page."],
-  tagline: "Choose here, and get code for a site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
+  headline: ["Make anything", "zappable."],
+  tagline: "Enter an ID or URL to get embed code and a link. No login.",
   source: "View on GitHub",
   readme: "Documentation",
 
@@ -165,6 +170,11 @@ const en: SiteText = {
 
   look: "How should it look?",
   shows: { list: "A list", row: "One row", button: "Button only" },
+  showHints: {
+    list: "Received Zaps are listed in the page itself.",
+    row: "Pressing the Zaps opens the whole list in a dialog.",
+    button: "Pressing it opens a dialog with the received Zaps and the form to send one.",
+  },
   label: "Text of the button",
   labelHint: (standard) => `If this stays empty, it says “${standard}”.`,
   color: "Color of the button",
