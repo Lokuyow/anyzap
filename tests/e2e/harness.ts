@@ -63,6 +63,8 @@ export class World {
   /** What the relays were asked, and how often each was connected to. */
   readonly asked: Array<{ relay: string; filters: Filter[] }> = [];
   readonly connections: Record<string, number> = {};
+  /** Gets the events that pages publish. */
+  onPublish: (relay: string, event: NostrEvent) => void = () => {};
   readonly #open = new Set<{ url: string; id: string; filters: Filter[]; socket: WebSocketRoute }>();
 
   constructor(wallet: Person, relays: Record<string, TestRelay>) {
@@ -163,6 +165,12 @@ export class World {
     }
     socket.onMessage((message) => {
       const [type, id, ...filters] = JSON.parse(String(message)) as [string, string, ...Filter[]];
+      if (type === "EVENT") {
+        const event = id as unknown as NostrEvent;
+        socket.send(JSON.stringify(["OK", event.id, true, ""]));
+        this.publish(url, event);
+        this.onPublish(url, event);
+      }
       if (type === "CLOSE") {
         for (const entry of this.#open) if (entry.id === id && entry.socket === socket) this.#open.delete(entry);
       }

@@ -133,11 +133,14 @@ test("refuses a link whose target or recipient isn't clear, and ignores what it 
   assert.ok(!read.relays.some((relay) => /plain|localhost|https/.test(relay)));
 });
 
-test("the script of the site in the repository is up to date", async () => {
+test("the scripts of the site in the repository are up to date", async () => {
   const { build } = await import("esbuild");
-  const { siteBuild } = await import("../../scripts/build.mjs" as string);
+  const { siteBuild, loginBuild, loginLicenses } = await import("../../scripts/build.mjs" as string);
   const { readFile } = await import("node:fs/promises");
-  const fresh = await build({ ...siteBuild, write: false });
-  const committed = await readFile(new URL("../../assets/site.js", import.meta.url), "utf8");
-  assert.ok(fresh.outputFiles[0]!.text === committed, "Run npm run build and commit assets/site.js");
+  const committed = (name: string) => readFile(new URL(`../../assets/${name}`, import.meta.url), "utf8");
+  for (const [name, options] of [["site.js", siteBuild], ["login.js", loginBuild]] as const) {
+    const fresh = await build({ ...options, write: false });
+    assert.ok(fresh.outputFiles[0]!.text === (await committed(name)), `Run npm run build and commit assets/${name}`);
+  }
+  assert.ok((await loginLicenses()) === (await committed("login.LICENSES.txt")));
 });

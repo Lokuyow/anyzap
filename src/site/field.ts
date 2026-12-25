@@ -1,4 +1,5 @@
 import { npubEncode } from "nostr-tools/nip19";
+import { currentAccount, watchAccount } from "../account.ts";
 import { h } from "../dom.ts";
 import { parseNpub } from "../target.ts";
 import { lookUpName, recognize, type Reading } from "./recognize.ts";
@@ -31,7 +32,7 @@ export class IdField {
 
   constructor(options: FieldOptions) {
     this.#options = options;
-    const { text, label, placeholder } = options;
+    const { label, placeholder } = options;
     this.#input = h("input", {
       type: "text",
       placeholder,
@@ -39,7 +40,7 @@ export class IdField {
       autocapitalize: "off",
       spellcheck: false,
     });
-    this.#mine = h("button", { type: "button", hidden: true, onclick: () => this.#useMine() }, text.mine);
+    this.#mine = h("button", { type: "button", hidden: true, onclick: () => this.#useMine() });
     this.element = h(
       "div",
       { class: "field" },
@@ -52,9 +53,16 @@ export class IdField {
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => this.#read(), TYPING_PAUSE_MS);
     });
-    for (const delay of EXTENSION_CHECKS_MS) {
-      setTimeout(() => (this.#mine.hidden = !window.nostr?.getPublicKey), delay);
-    }
+    this.#offerMine();
+    watchAccount(() => this.#offerMine());
+    for (const delay of EXTENSION_CHECKS_MS) setTimeout(() => this.#offerMine(), delay);
+  }
+
+  #offerMine(): void {
+    const { mine, myAccount } = this.#options.text;
+    const account = currentAccount();
+    this.#mine.textContent = account ? myAccount : mine;
+    this.#mine.hidden = !account && !window.nostr?.getPublicKey;
   }
 
   /** Says next to the label whether this has to be filled in. */
@@ -77,7 +85,7 @@ export class IdField {
 
   async #useMine(): Promise<void> {
     try {
-      this.set(npubEncode(await window.nostr!.getPublicKey()));
+      this.set(npubEncode(currentAccount()?.pubkey ?? (await window.nostr!.getPublicKey())));
     } catch {
       this.#say(this.#options.text.noKey, "bad");
     }

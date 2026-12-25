@@ -5,11 +5,12 @@ import { verifyEvent } from "nostr-tools/pure";
 import { encodeLnurl, fetchProvider, invoiceMsats, payEndpoint, requestInvoice, type ZapProvider } from "../../src/lnurl.ts";
 import { parseTarget } from "../../src/target.ts";
 import { tagValue } from "../../src/types.ts";
-import { buildZapRequest, parseReceipt, signAnonymously, signWithExtension, zapReceivers } from "../../src/zap.ts";
+import { buildZapRequest, parseReceipt, signAnonymously, signAsSender, zapReceivers } from "../../src/zap.ts";
 import { fakeInvoice, person, receipt, sign } from "../fixtures.ts";
 
 const alice = person();
 const bob = person();
+const carol = person();
 const wallet = person();
 const profile = parseTarget(npubEncode(alice.pubkey));
 
@@ -129,11 +130,15 @@ test("builds a request that follows NIP-57", () => {
 test("refuses what an extension changed, and never falls back to anonymous by itself", async () => {
   const template = { kind: 9734, created_at: 1, content: "hello", tags: [["amount", "1000"]] };
   window.nostr = { signEvent: async (event) => sign(bob, event) };
-  assert.equal((await signWithExtension(template)).pubkey, bob.pubkey);
+  assert.equal((await signAsSender(template)).pubkey, bob.pubkey);
+  // Whoever is logged in to the page goes first, and nobody else can sign for them.
+  const account = { pubkey: carol.pubkey, signEvent: async () => sign(carol, template), waiting: () => undefined };
+  assert.equal((await signAsSender(template, account)).pubkey, carol.pubkey);
+  await assert.rejects(signAsSender(template, { ...account, pubkey: bob.pubkey }), { code: "notSigned" });
   window.nostr = { signEvent: async (event) => sign(bob, { ...event, content: "other" }) };
-  await assert.rejects(signWithExtension(template), { code: "badSignature" });
+  await assert.rejects(signAsSender(template), { code: "badSignature" });
   window.nostr = { signEvent: async () => Promise.reject(new Error("no")) };
-  await assert.rejects(signWithExtension(template), { code: "notSigned" });
+  await assert.rejects(signAsSender(template), { code: "notSigned" });
 });
 
 test("finds the pay endpoint in lud16 or lud06", () => {

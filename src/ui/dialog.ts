@@ -1,9 +1,10 @@
 import { npubEncode } from "nostr-tools/nip19";
+import { currentAccount, watchAccount } from "../account.ts";
 import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
-import { requestInvoice } from "../lnurl.ts";
+import { requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
@@ -15,8 +16,9 @@ import styles from "../styles/dialog.css";
 import boltStyles from "../styles/waiting-bolt.css";
 import { themeOf } from "../theme.ts";
 import { explain, pickLanguage, textFor, type Text } from "../text.ts";
+import type { NostrEvent } from "../types.ts";
 import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
-import { buildZapRequest, signAnonymously, signWithExtension, type ZapReceipt } from "../zap.ts";
+import { buildZapRequest, signAnonymously, signAsSender, type ZapReceipt } from "../zap.ts";
 import { arrowLeft, bolt, cross } from "./icons.ts";
 import { InvoiceView } from "./invoice-view.ts";
 import { ListView } from "./list-view.ts";
@@ -60,6 +62,8 @@ export class ZapDialog implements ZapDialogHandle {
   #refreshTimer: ReturnType<typeof setInterval> | undefined;
   /** Counts up when the person leaves the form, so that a Zap they walked away from isn't paid. */
   #attempt = 0;
+  /** Stops waiting for a signature, which may never come. */
+  #leave = (): void => {};
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const { client, profiles } = sharedStores();
@@ -157,6 +161,7 @@ export class ZapDialog implements ZapDialogHandle {
 
     this.#show(options.view ?? "list");
     this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
+    signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
     document.body.append(this.#host);
     this.#dialog.showModal();
     this.#focus();
@@ -202,6 +207,7 @@ export class ZapDialog implements ZapDialogHandle {
     closeButton.addEventListener("click", () => this.close());
     this.#back.addEventListener("click", () => {
       this.#attempt++;
+      this.#leave();
       this.#show(this.#views.invoice.hidden ? "list" : "send");
       this.#focus();
     });
@@ -262,6 +268,7 @@ export class ZapDialog implements ZapDialogHandle {
 
   async #requestZap({ msats, comment, anonymous }: SendRequest): Promise<void> {
     const attempt = ++this.#attempt;
+    const account = currentAccount();
     const abandoned = () => attempt !== this.#attempt || this.#abort.signal.aborted;
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
@@ -277,9 +284,18 @@ export class ZapDialog implements ZapDialogHandle {
         relays,
         lnurl: provider.lnurl,
       });
-      const request = anonymous ? signAnonymously(template) : await signWithExtension(template);
-      if (!anonymous) this.#send.showSender(request.pubkey);
-      if (abandoned()) return;
+      // Somebody else, or nobody, may be logged in since the button was pressed.
+      if (!anonymous && currentAccount()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
+      let request: NostrEvent | undefined;
+      if (anonymous) request = signAnonymously(template);
+      else {
+        this.#send.showProgress(account?.waiting());
+        const left = new Promise<undefined>((resolve) => (this.#leave = () => resolve(undefined)));
+        request = await Promise.race([signAsSender(template, account), left]);
+        if (request && !account) this.#send.showExtension(request.pubkey);
+      }
+      if (!request || abandoned()) return;
+      this.#send.showProgress(undefined);
       const bolt11 = await requestInvoice(provider, request, msats);
       if (abandoned()) return;
 

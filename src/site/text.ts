@@ -4,6 +4,10 @@ import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
+  login: "ログイン",
+  retryLogin: "もう一度試す",
+  approveInApp: "署名アプリで許可してください",
+  account: (name: string) => (name ? `アカウント: ${name}` : "アカウント"),
   headline: ["何にでもZapできる", "ボタンを作る。"],
   tagline: "IDかURLを入れると、埋め込みコードとリンクができます。ログイン不要。",
   source: "GitHubで見る",
@@ -13,6 +17,7 @@ const ja = {
   whatHint: "アカウント、投稿、記事、Webページ、リレーのどれでも、IDかURLをそのまま貼ってください。",
   whatLabel: "対象のIDかURL",
   mine: "拡張機能から自分の公開鍵を入れる",
+  myAccount: "自分の公開鍵を入れる",
   noKey: "拡張機能から公開鍵を読めませんでした。",
   recognized: {
     profile: "Nostrのアカウントです。",
@@ -111,6 +116,10 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
+  login: "Log in",
+  retryLogin: "Try again",
+  approveInApp: "Approve it in your signer app",
+  account: (name) => (name ? `Account: ${name}` : "Account"),
   headline: ["Make anything", "zappable."],
   tagline: "Enter an ID or URL to get embed code and a link. No login.",
   source: "View on GitHub",
@@ -120,6 +129,7 @@ const en: SiteText = {
   whatHint: "An account, a post, an article, a web page or a relay. Paste its ID or address as it is.",
   whatLabel: "ID or address of the target",
   mine: "Fill in my npub from the extension",
+  myAccount: "Fill in my npub",
   noKey: "Couldn't read your public key from the extension.",
   recognized: {
     profile: "This is a Nostr account.",

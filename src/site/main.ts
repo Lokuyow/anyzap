@@ -2,6 +2,7 @@
 import "../index.ts";
 import { h } from "../dom.ts";
 import { pickLanguage, type Language } from "../text.ts";
+import { Login } from "./login.ts";
 import { SetupPage } from "./setup.ts";
 import { sharePage, type SharePage } from "./share.ts";
 import { siteText } from "./text.ts";
@@ -11,12 +12,15 @@ const isShare = root.dataset.page === "share";
 const home = new URL(isShare ? "../" : "./", document.location.href.replace(/[?#].*/, ""));
 const REPOSITORY = "https://github.com/Lokuyow/anyzap";
 
+const language = pickLanguage(undefined);
+const login = new Login(language);
 let shared: SharePage | undefined;
 let setup: SetupPage | undefined;
 
 function show(language: Language): void {
   const text = siteText(language);
   document.documentElement.lang = language;
+  login.language = language;
   const other = language === "ja" ? "en" : "ja";
   const outside = { target: "_blank", rel: "noopener" };
 
@@ -38,7 +42,12 @@ function show(language: Language): void {
     {},
     // The other page has a heading of its own.
     h(isShare ? "h1" : "span", { class: "brand" }, h("a", { href: home.href }, "anyzap")),
-    h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
+    h(
+      "div",
+      { class: "bar-end" },
+      h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
+      login.element,
+    ),
   );
   const [first, second] = text.headline;
   const hero = isShare
@@ -76,7 +85,6 @@ const SPONSOR = {
   to: "npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3",
 };
 
-const language = pickLanguage(undefined);
 show(language);
 // Another link in the same tab starts afresh, so that no form for the previous recipient stays open.
 if (isShare) window.addEventListener("hashchange", () => document.location.reload());

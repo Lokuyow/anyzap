@@ -3,12 +3,13 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { context } from "esbuild";
-import { siteBuild } from "./build.mjs";
+import { loginBuild, siteBuild } from "./build.mjs";
 
 const port = Number(process.env.PORT ?? 5190);
 const root = new URL("../", import.meta.url);
 const builder = await context(siteBuild);
 await builder.watch();
+await (await context(loginBuild)).watch();
 
 const types = {
   ".html": "text/html; charset=utf-8",

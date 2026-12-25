@@ -1,3 +1,4 @@
+import { currentAccount } from "../account.ts";
 import { amountClasses, FIRST_AMOUNT, MAX_COMMENT_LENGTH } from "../config.ts";
 import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
@@ -64,6 +65,8 @@ export class SendView {
   #provider: ZapProvider | undefined;
   #npub: string | undefined;
   #busy = false;
+  /** What the button says while something else than the invoice is awaited. */
+  #progress: string | undefined;
   #canSign = false;
   /** Something was entered, so what the form says about the name may have been read. */
   #touched = false;
@@ -131,27 +134,38 @@ export class SendView {
     this.#update();
     await this.#options.onSubmit(request);
     this.#busy = false;
+    this.#progress = undefined;
     this.#update();
     // The button lost the focus when it was switched off.
     if (this.#error.textContent) this.#submit.focus();
   }
 
   /**
-   * Looks for an extension that can sign. It can appear after the form has opened, and by then the
-   * form may have promised to be anonymous. The person has to break that promise themselves.
+   * Looks for an account or an extension that can sign. It can appear after the form has opened, and
+   * by then the form may have promised to be anonymous. The person has to break that promise themselves.
    */
   refresh(): void {
-    const canSign = Boolean(window.nostr);
-    if (canSign === this.#canSign || this.#busy) return;
+    if (this.#busy) return;
+    const canSign = Boolean(currentAccount() ?? window.nostr);
+    if (canSign === this.#canSign) {
+      // It may be another account, though.
+      this.#sender.update(this.#isAnonymous);
+      return;
+    }
     this.#canSign = canSign;
     if (canSign && this.#touched) this.#anonymous.checked = true;
     this.#anonymousLabel.hidden = !canSign;
     this.#update();
   }
 
-  /** Shows the account that signed, which may be another than the one shown so far. */
-  showSender(pubkey: string): void {
-    this.#sender.show(pubkey);
+  showProgress(message: string | undefined): void {
+    this.#progress = message;
+    this.#update();
+  }
+
+  /** Shows the account that the extension signed with, which may be another than the one shown so far. */
+  showExtension(pubkey: string): void {
+    this.#sender.showExtension(pubkey);
   }
 
   /** Starts over after a payment, so that the same Zap isn't sent twice by accident. */
@@ -281,6 +295,6 @@ export class SendView {
     if (this.#publicNote.textContent !== publicNote) this.#publicNote.textContent = publicNote;
     const action = sats > 0 ? zapAmount(formatNumber(sats)) : zap;
     const isWaiting = this.#isChecking && this.#provider !== undefined;
-    this.#action.textContent = this.#busy ? gettingInvoice : isWaiting ? checkingRecipient : action;
+    this.#action.textContent = this.#busy ? (this.#progress ?? gettingInvoice) : isWaiting ? checkingRecipient : action;
   }
 }

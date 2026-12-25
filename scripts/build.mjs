@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,21 @@ export const siteBuild = {
   outfile: "assets/site.js",
 };
 
+/** The login of the example site, apart from its script because few visitors need it. */
+export const loginBuild = {
+  ...common,
+  entryPoints: ["src/site/login-library.ts"],
+  format: "esm",
+  outfile: "assets/login.js",
+  banner: { js: "/*! keytten | MIT License | https://www.npmjs.com/package/keytten | See login.LICENSES.txt */" },
+};
+
+/** The licenses of keytten and of what it is made of. */
+export async function loginLicenses() {
+  const files = ["LICENSE", "THIRD_PARTY_LICENSES.md"].map((name) => readFile(join(root, "node_modules/keytten", name), "utf8"));
+  return ["Third-party software in login.js", "keytten, with keytten-core", ...(await Promise.all(files))].join("\n\n");
+}
+
 async function buildTypes() {
   // Only the public types are published. They import nothing from the bundled libraries.
   const temp = await mkdtemp(join(tmpdir(), "anyzap-types-"));
@@ -58,6 +73,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await Promise.all([
     build(scriptBuild),
     build(siteBuild),
+    build(loginBuild),
+    loginLicenses().then((text) => writeFile(join(root, "assets/login.LICENSES.txt"), text)),
     build({ ...common, format: "esm", outfile: "dist/anyzap.esm.js" }),
     build({ ...common, format: "cjs", outfile: "dist/anyzap.cjs" }),
     buildTypes(),
