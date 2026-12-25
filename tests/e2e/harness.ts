@@ -155,6 +155,12 @@ export class World {
     }
   }
 
+  /** Which relays were asked for profiles or relay lists, of those that answer. */
+  get askedForProfiles(): string[] {
+    const isForProfiles = ({ kinds }: Filter) => kinds?.some((kind) => kind === 0 || kind === 10002);
+    return [...new Set(this.asked.filter(({ filters }) => filters.some(isForProfiles)).map(({ relay }) => relay))].sort();
+  }
+
   #serve(socket: WebSocketRoute): void {
     const url = new URL(socket.url()).origin;
     const relay = this.relays[url];

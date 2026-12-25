@@ -131,7 +131,7 @@ Zap receipts live on relays, and the recipient's wallet publishes them where the
 - **The list of Zaps** is read from the same four and from the usual relays, `relay.damus.io`, `nos.lol` and `relay.ditto.pub`. What the usual ones have is shown without waiting for the relay list.
 - **The usual relays alone** are used if the recipient has no relay list, if it names no public relay to read from, or if none of those answers within 3 seconds.
 - **The recipient** is whoever gets the money: `to`, or else the account, the author of the post or the receiver it names, or the relay's contact.
-- **The relay list itself** is looked up on fixed relays: `purplepag.es`, `directory.yabu.me`, `relay.ditto.pub` and `relay.damus.io`.
+- **Profiles and the relay list itself** are looked up on fixed relays: `directory.yabu.me`, `purplepag.es`, `indexer.coracle.social`, `user.kindpag.es` and `profiles.nostr1.com`. The relays in `relays`, in the target's identifier and in the `zap` tag of a post are asked as well, if there are any.
 
 ### What visitors' browsers connect to
 

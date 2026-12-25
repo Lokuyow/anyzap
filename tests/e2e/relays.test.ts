@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { noteEncode, npubEncode } from "nostr-tools/nip19";
+import { neventEncode, noteEncode, nprofileEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
-import { DEFAULT_RELAYS } from "../../src/config.ts";
+import { DEFAULT_RELAYS, PROFILE_RELAYS } from "../../src/config.ts";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World, type TestRelay } from "./harness.ts";
 
@@ -163,6 +163,38 @@ test("reads the relays of who gets the money, also for posts and pages", async (
     const w = world([LIST], { [DEFAULT]: { events: [other, byAlice] }, [IN]: { events: [zap(6_000, { extraTags })] } });
     const page = await w.page(browser, `<any-zap ${attributes}></any-zap>`);
     await page.locator("any-zap .card").getByText("6 sats").waitFor().catch(() => assert.fail(name));
+    await page.context().close();
+  }
+});
+
+test("asks for profiles and relay lists on the relays for those, and not on the usual ones", async () => {
+  const own = "wss://own.test";
+  const hint = "wss://hint.test";
+  const nevent = neventEncode({ id: post.id, author: alice.pubkey });
+  // Alice writes to these two, which the browser learns from her relay list.
+  const cases: Array<[string, string, string, string[]]> = [
+    ["an account", npub, "", [BOTH, OUT]],
+    ["a post that is only where its author writes", nevent, "", [BOTH, OUT]],
+    ["a relay in the identifier", nprofileEncode({ pubkey: alice.pubkey, relays: [hint] }), "", [BOTH, OUT, hint]],
+    ["relays that the page names", npub, `relays="${own}"`, [BOTH, OUT, own]],
+  ];
+  for (const [name, target, attributes, more] of cases) {
+    const zaps = [zap(6_000, { extraTags: target === nevent ? [["e", post.id]] : [] })];
+    const w = world([LIST], {
+      ...Object.fromEntries(PROFILE_RELAYS.filter((relay) => relay !== PROFILES).map((relay) => [relay, { events: [] }])),
+      [DEFAULT]: { events: zaps },
+      [own]: { events: zaps },
+      [hint]: { events: [] },
+    });
+    const page = await w.page(browser, `<any-zap target="${target}" ${attributes}></any-zap><any-zap target="${target}" ${attributes} show="row"></any-zap>`);
+    // The senders in the page and in the dialog.
+    await page.locator("any-zap .card").getByText("Bob").waitFor();
+    await page.locator("any-zap .chip").waitFor();
+    await page.locator("any-zap .zap-button").first().click();
+    await page.getByText("alice@good.wallet.test").waitFor();
+    await page.locator(".back-button").click();
+    await page.locator(".dialog-list").getByText("Bob").waitFor();
+    assert.deepEqual(w.askedForProfiles, [...PROFILE_RELAYS, ...more].sort(), name);
     await page.context().close();
   }
 });

@@ -1,6 +1,5 @@
 import type { Keytten } from "keytten";
 import { currentAccount, setAccount } from "../account.ts";
-import { DEFAULT_RELAYS } from "../config.ts";
 import { h, httpUrl } from "../dom.ts";
 import { sharedStores } from "../shared.ts";
 import type { Language } from "../text.ts";
@@ -104,7 +103,7 @@ export class Login {
       theme: "light",
       getProfile: async (pubkey) => {
         const { profiles } = sharedStores();
-        await profiles.load(pubkey, DEFAULT_RELAYS);
+        await profiles.load(pubkey);
         const { name, picture } = profiles.get(pubkey) ?? {};
         return { name, picture: httpUrl(picture) };
       },
@@ -132,7 +131,7 @@ export class Login {
         setAvatar(this.#picture, picture);
         this.#render();
       });
-      void profiles.load(pubkey, DEFAULT_RELAYS);
+      void profiles.load(pubkey);
     }
     this.#render();
   }

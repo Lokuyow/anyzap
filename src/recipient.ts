@@ -1,4 +1,4 @@
-import { ADDRESS_TIMEOUT_MS, ADMIN_TIMEOUT_MS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
+import { ADDRESS_TIMEOUT_MS, ADMIN_TIMEOUT_MS, DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { findProvider, payEndpoint, ZapError, type ZapProvider } from "./lnurl.ts";
 import { findRelayList, supersedes, writeRelays, type Profile, type ProfileStore } from "./profiles.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
@@ -35,6 +35,7 @@ interface RecipientParams {
   target: Promise<Target>;
   /** Who receives the Zap, if the page says so. */
   pubkey?: string;
+  /** The relays that the page names, if it names any. */
   relays: string[];
   /** Look the profile up anew, even if that was done a moment ago. */
   force: boolean;
@@ -108,20 +109,21 @@ export class Recipient {
     const target = (this.target = await this.#params.target);
     // Hints come from whoever wrote the identifier. They help to find the event and its author.
     const hints = cleanRelays(target.relayHints, { publicOnly: true }).slice(0, 3);
-    const relays = cleanRelays([...configuredRelays, ...hints]);
+    // The usual relays have posts and Zaps. For profiles and relay lists there are others.
+    let profileRelays = cleanRelays([...configuredRelays, ...hints]);
+    const eventRelays = configuredRelays.length > 0 ? profileRelays : cleanRelays([...DEFAULT_RELAYS, ...hints]);
     if (target.isContact && !this.#signal.aborted) this.#listener.onDoubt?.("contact");
 
-    const lookup = this.#findEvent(target, relays);
+    const lookup = this.#findEvent(target, eventRelays, profileRelays);
     if (explicitPubkey && target.type === "relay" && this.#listener.onDoubt) void this.#examine(target.url!, explicitPubkey);
     let pubkey = explicitPubkey;
-    let profileRelays = relays;
     if (!pubkey) {
       const event = await lookup;
       const receivers = event ? zapReceivers(event) : [];
       const [only] = receivers;
       if (only && receivers.length === 1) {
         pubkey = only.pubkey;
-        if (only.relay) profileRelays = [...relays, ...cleanRelays([only.relay], { publicOnly: true })];
+        if (only.relay) profileRelays = [...profileRelays, ...cleanRelays([only.relay], { publicOnly: true })];
       } else {
         // Anyone can write any author into an nevent, so only the signed event itself says who
         // gets the money for a post.
@@ -179,7 +181,7 @@ export class Recipient {
     );
   }
 
-  async #findEvent(target: Target, relays: string[]): Promise<NostrEvent | undefined> {
+  async #findEvent(target: Target, relays: string[], profileRelays: string[]): Promise<NostrEvent | undefined> {
     const { type, eventId, address, kind, pubkey } = target;
     if (type !== "event" && type !== "address") return undefined;
 
@@ -192,7 +194,7 @@ export class Recipient {
 
     // Many posts are only on the relays that their author writes to. An nevent can name a wrong
     // author, but then those relays just don't have the event.
-    const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...relays], {
+    const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...profileRelays], {
       timeoutMs: ADDRESS_TIMEOUT_MS,
       signal: this.#signal,
     });
