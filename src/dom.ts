@@ -25,8 +25,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
-const formatter = new Intl.NumberFormat();
+const formatter = new Intl.NumberFormat(undefined, { numberingSystem: "latn" });
+/** What the visitor's language puts between thousands: a comma, a point, a space... */
+const separator = formatter.formatToParts(1_000_000).find(({ type }) => type === "group")?.value ?? ",";
 export const formatNumber = (value: number): string => formatter.format(value);
+
+/** Reads "5,000" or "５０００" back, or gives NaN for anything but a whole number. */
+export function parseNumber(text: string): number {
+  const digits = text.normalize("NFKC").replaceAll(separator, "").replace(/\s/g, "");
+  return /^\d+$/.test(digits) ? Number(digits) : NaN;
+}
 
 export const formatSats = (msats: number): string => formatNumber(Math.floor(msats / 1000));
 
@@ -56,13 +64,14 @@ export function httpUrl(value: string | undefined): string | undefined {
   }
 }
 
-/** Sets the color of the main buttons, with a readable text color on it. */
-export function setAccent(element: HTMLElement, color: string | undefined): void {
+/** Gives the main button a color of the page's own, with a readable text color on it. */
+export function setButtonColor(element: HTMLElement, color: string | undefined): void {
   const hex = color?.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1];
   if (!hex) return;
   const digits = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
   const [r, g, b] = [0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16)) as [number, number, number];
   const isDark = (r * 299 + g * 587 + b * 114) / 1000 < 128;
-  element.style.setProperty("--accent", `#${digits}`);
-  element.style.setProperty("--on-accent", isDark ? "#fff" : "#000");
+  element.style.setProperty("--button", `#${digits}`);
+  element.style.setProperty("--on-button", isDark ? "#fff" : "#000");
+  element.style.setProperty("--bolt", "currentColor");
 }

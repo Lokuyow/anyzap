@@ -26,7 +26,7 @@ export interface SharePage {
 export function sharePage(language: Language, hash: string, home: URL): SharePage {
   const text = siteText(language);
   const settings = fromLink(hash);
-  const makeYours = h("p", {}, h("a", { href: home.href }, text.makeYours));
+  const makeYours = h("p", { class: "make-yours" }, h("a", { href: home.href }, text.makeYours));
   if (!settings) {
     const element = h("section", { class: "share" }, h("p", { role: "alert" }, text.badLink), makeYours);
     return { element, start() {}, close() {} };
@@ -50,7 +50,7 @@ export function sharePage(language: Language, hash: string, home: URL): SharePag
   });
   recipientNote.isShownByPage = true;
   const widget = document.createElement(TAG);
-  const attributes = toAttributes({ ...settings, perPage: false, supporters: true, label: "" });
+  const attributes = toAttributes({ ...settings, perPage: false, show: "list", label: "" });
   for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
   widget.setAttribute("lang", language);
 

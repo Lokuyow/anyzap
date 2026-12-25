@@ -22,7 +22,7 @@ export interface PersonListener {
 export class PersonCard {
   readonly #text: SiteText;
   readonly #widgetText: Text;
-  readonly #picture = avatar(48);
+  readonly #picture = avatar(44);
   readonly #name = h("a", { class: "person-name", target: "_blank", rel: "noopener noreferrer" });
   readonly #npub = h("div", { class: "person-id" });
   readonly #address = h("div", { class: "person-id" });

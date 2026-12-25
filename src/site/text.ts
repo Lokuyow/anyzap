@@ -1,13 +1,15 @@
 import type { Language } from "../text.ts";
 import type { Target } from "../target.ts";
+import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
-  tagline: "Zapを送れて、応援した人も見られるウィジェット。画面で選ぶだけで、サイトに貼るコードか、配れるリンクができます。ログインも、Nostrへの投稿も要りません。",
+  headline: ["あなたのページに、", "Zapが届く場所を。"],
+  tagline: "選ぶだけで、貼るコードか、配れるリンクができます。ログインも、Nostrへの投稿も要りません。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
 
-  what: "1. 何にZapできるようにしますか？",
+  what: "何にZapできるようにしますか？",
   whatHint: "アカウント、投稿、記事、Webページ、リレーのどれでも、IDかURLをそのまま貼ってください。",
   whatLabel: "対象のIDかURL",
   mine: "拡張機能から自分の公開鍵を入れる",
@@ -38,7 +40,7 @@ const ja = {
   eachPage: "コードを貼ったそれぞれのページ（ブログ向け）",
   eachPageHint: "ブログのテンプレートに1回貼れば、記事ごとに集まります。",
 
-  who: "2. だれが受け取りますか？",
+  who: "だれが受け取りますか？",
   whoStart: "アカウントや投稿へのZapなら、空のままで持ち主に届きます。Webページの場合は必ず入れてください。",
   whoOwner: "空のままなら、対象の持ち主に届きます。別の人が受け取るときだけ入れてください。",
   whoNeeded: "このページへのZapを受け取るアカウントを入れてください。",
@@ -57,19 +59,27 @@ const ja = {
   otherAdmin: "リレーが公開している管理者とは別のアカウントです。送る人にはそのことを伝え、確認してもらいます。",
   unknownAdmin: "このアカウントがリレーの管理者かどうかを確かめられませんでした。送る人にはそのことを伝え、確認してもらいます。",
 
-  look: "3. 見た目",
-  withSupporters: "応援した人とボタン",
-  buttonOnly: "ボタンだけ",
+  look: "どう見せますか？",
+  shows: {
+    list: "縦の一覧",
+    row: "1行に並べる",
+    button: "ボタンだけ",
+  } satisfies Record<Show, string>,
   label: "ボタンの文字",
-  color: "色",
-  standard: "元に戻す",
+  labelHint: (standard: string) => `空のままなら「${standard}」になります。`,
+  color: "ボタンの色",
+  colorHint: "選ばなければ、貼ったページに合わせて黒か白になります。",
+  standard: "標準に戻す",
 
   preview: "プレビュー",
-  previewWaiting: "上の2つが決まると、ここで動きを試せます。",
-  resultWaiting: "対象と受け取る人が決まると、ここにコードとリンクが出ます。",
+  lightPage: "明るいページ",
+  darkPage: "暗いページ",
+  sample: "見本です。1と2が決まると、ここに本物が出ます。",
+  resultWaiting: "1と2が決まると、ここにコードとリンクが出ます。",
   previewHint: "本物のウィジェットです。支払うと実際に届きます。",
-  previewScope: "プレビューとリンクは、上で入れたもの宛てのZapを表示します。",
+  previewScope: "プレビューとリンクは、1で入れたもの宛てのZapを表示します。",
 
+  use: "使う",
   code: "サイトに貼る",
   codeHint: "HTMLを貼れる場所に、このまま1回貼ってください。",
   copy: "コピー",
@@ -83,7 +93,7 @@ const ja = {
 
   based: "送る部分はSamSamskiesさんのnostr-zapをもとにしています。",
   by: "作った人:",
-  sponsor: "⚡ 作者を応援する",
+  sponsor: "作者を応援する",
 
   zapFor: "Zapの宛先",
   recipient: "受け取る人",
@@ -96,11 +106,12 @@ export type SiteText = typeof ja;
 
 const en: SiteText = {
   otherLanguage: "日本語",
-  tagline: "A widget to send Zaps and see who sent them. Choose on this page, and get code for a site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
+  headline: ["A place for Zaps,", "on your own page."],
+  tagline: "Choose here, and get code for a site or a link to share. There is nothing to sign in to, and nothing to publish on Nostr.",
   source: "View on GitHub",
   readme: "Documentation",
 
-  what: "1. What should people zap?",
+  what: "What should people zap?",
   whatHint: "An account, a post, an article, a web page or a relay. Paste its ID or address as it is.",
   whatLabel: "ID or address of the target",
   mine: "Fill in my npub from the extension",
@@ -131,7 +142,7 @@ const en: SiteText = {
   eachPage: "Each page that has the code (for blogs)",
   eachPageHint: "Paste it once into a blog's template, and every article collects its own Zaps.",
 
-  who: "2. Who receives the Zaps?",
+  who: "Who receives the Zaps?",
   whoStart: "Leave this empty for an account or a post, and its owner receives the Zaps. A web page always needs it.",
   whoOwner: "Leave this empty, and the owner receives the Zaps. Fill it in only if somebody else should.",
   whoNeeded: "Enter the account that receives the Zaps for this page.",
@@ -151,19 +162,23 @@ const en: SiteText = {
   otherAdmin: "This isn't the administrator that the relay names. Everyone who sends a Zap is told so, and has to confirm it.",
   unknownAdmin: "It couldn't be checked whether this account runs the relay. Everyone who sends a Zap is told so, and has to confirm it.",
 
-  look: "3. Appearance",
-  withSupporters: "Supporters and button",
-  buttonOnly: "Button only",
+  look: "How should it look?",
+  shows: { list: "A list", row: "One row", button: "Button only" },
   label: "Text of the button",
-  color: "Color",
+  labelHint: (standard) => `If this stays empty, it says “${standard}”.`,
+  color: "Color of the button",
+  colorHint: "Unless you choose one, it is black or white, whichever fits the page.",
   standard: "Reset",
 
   preview: "Preview",
-  previewWaiting: "You can try it here once the two steps above are done.",
-  resultWaiting: "The code and the link appear here once the target and the recipient are set.",
+  lightPage: "Light page",
+  darkPage: "Dark page",
+  sample: "This is an example. The real one appears here after steps 1 and 2.",
+  resultWaiting: "The code and the link appear here after steps 1 and 2.",
   previewHint: "This is the real widget. A payment really arrives.",
-  previewScope: "The preview and the link show Zaps for what you entered above.",
+  previewScope: "The preview and the link show Zaps for what you entered in step 1.",
 
+  use: "Use it",
   code: "Put it on a site",
   codeHint: "Paste this once, anywhere that takes HTML.",
   copy: "Copy",
@@ -177,7 +192,7 @@ const en: SiteText = {
 
   based: "The sending part is based on nostr-zap by SamSamskies.",
   by: "Created by",
-  sponsor: "⚡ Support the author",
+  sponsor: "Support the author",
 
   zapFor: "Zap for",
   recipient: "Who receives it",

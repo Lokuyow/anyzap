@@ -33,16 +33,18 @@ function show(language: Language): void {
     page = setup.element;
   }
 
-  root.replaceChildren(
-    h(
-      "header",
-      {},
-      h("h1", {}, h("a", { href: home.href }, "anyzap")),
-      h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
-    ),
-    ...(isShare ? [] : [h("p", { class: "tagline" }, text.tagline)]),
-    page,
+  const bar = h(
+    "nav",
+    {},
+    // The other page has a heading of its own.
+    h(isShare ? "h1" : "span", { class: "brand" }, h("a", { href: home.href }, "anyzap")),
+    h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
   );
+  const [first, second] = text.headline;
+  const hero = isShare
+    ? h("header", { class: "slim" }, bar)
+    : h("header", {}, bar, h("h1", {}, h("span", {}, first), " ", h("span", {}, second)), h("p", {}, text.tagline));
+  root.replaceChildren(hero, page);
   shared?.start();
   if (isShare) return;
 
@@ -69,6 +71,7 @@ function show(language: Language): void {
 }
 
 const SPONSOR = {
+  show: "row",
   target: "nevent1qqs87qxnhzxnyh2mhaw5wq3h5dr79xhfnd2xnhataxvjc20rcrjq8cck4glgv",
   to: "npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3",
   heading: "Thanks for the Zaps!",

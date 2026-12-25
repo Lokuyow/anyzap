@@ -26,15 +26,20 @@ export interface ZapDialogOptions {
   anonymous?: boolean;
   /** "en" or "ja". By default the visitor's language, or English. */
   lang?: string;
-  /** Color of the main buttons, as #rgb or #rrggbb. */
+  /** Color of the Zap button and of the main buttons in the dialog, as #rgb or #rrggbb. */
   color?: string;
+  /**
+   * The look. By default that of the place where the button is, told from the color of the text
+   * there, or that of the page if there is no button.
+   */
+  theme?: "light" | "dark";
 }
 
 export interface ZapDialogHandle {
   close(): void;
 }
 
-/** The <any-zap> element, which shows the newest supporters next to a Zap button. */
+/** The <any-zap> element, which shows the received Zaps and a Zap button. */
 export interface AnyZapElement extends HTMLElement {
   /** Opens the dialog, as a click on the element does. */
   open(view?: ZapDialogView): ZapDialogHandle | undefined;

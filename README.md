@@ -9,14 +9,16 @@ Zap anything from anywhere, and view the Zaps it received, in one widget. Works 
 
 ## Usage
 
-### Supporters and a Zap button
+### The received Zaps and a button
 
 ```html
 <any-zap target="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3"></any-zap>
 <script src="https://cdn.jsdelivr.net/npm/anyzap@1" async></script>
 ```
 
-This shows the newest Zaps in the page itself, with the picture of who sent them and the amount. A press on them opens the whole list. Text inside the element becomes the text of the button.
+This shows the five newest Zaps in the page itself, as cards in the color of their amount. "Show more" adds older ones, ten at a time. Text inside the element becomes the text of the button.
+
+Two attributes make it smaller: `show="row"` puts the newest Zaps in a single line, and a press on them opens the whole list. `show="button"` leaves only the button.
 
 ### Any button of your own
 
@@ -44,11 +46,12 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | `target` | What to zap and view: an npub, nprofile, note, nevent or naddr, the `https://` address of a web page, `page` for the page being viewed, or the `wss://` address of a relay. |
 | `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. The account can be somebody else's: see [who receives the Zaps](#who-receives-the-zaps). |
 | `relays` | (Optional) Comma-separated relays, which are then the only ones that receipts are read from and requested on. Without this, the widget goes by the recipient's own relay list: see [which relays are used](#which-relays-are-used). |
-| `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
-| `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |
-| `heading` | (Optional) Heading of the dialog. By default the shortened target. For a web page or relay, the form still says its address. |
-| `color` | (Optional) Color of the main buttons, as `#rgb` or `#rrggbb`. |
-| `amount-colors` | (Optional) `false` turns off the colors by amount. |
+| `show` | (Optional, `<any-zap>` only) `list` (default) for the cards, `row` for a single line, or `button` for the button alone, which loads nothing until it is pressed. |
+| `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With Zaps on the page, the Zap button always opens the form. |
+| `heading` | (Optional) Heading of the dialog. By default "Received Zaps". Either way, the form says what is zapped and who receives it. |
+| `color` | (Optional) Color of the Zap button and of the main buttons in the dialog, as `#rgb` or `#rrggbb`. By default they are black on a light page and white on a dark one. It doesn't change the cards, whose colors stand for amounts. |
+| `theme` | (Optional) `light` or `dark`. By default the widget follows the page: see [light and dark](#light-and-dark). |
+| `amount-colors` | (Optional) `false` turns off the [colors by amount](#colors-by-amount). |
 | `anonymous` | (Optional) Ticks "Zap anonymously" from the start. |
 | `lang` | (Optional) `en` or `ja`. By default the visitor's language, or English. |
 
@@ -69,6 +72,38 @@ document.querySelector("any-zap").open("send");
 
 With the script tag, the same function is `window.anyzap.openZapDialog`.
 
+## Appearance
+
+### Light and dark
+
+The widget goes by the page that it is in, not by the visitor's system setting, because many pages have only one look. It reads the color of the text where it stands: light text means a dark page. A medium gray could be on either, so then the background behind it decides. When the page changes that color, for example because a visitor switches it to dark, the widget changes along. The dialog has the look of the place where the button is.
+
+If the text color doesn't tell, for example because the page sets it only on its paragraphs, say which it is with `theme="dark"` or `theme="light"`.
+
+The widget in the page also takes over the page's font.
+
+### Colors by amount
+
+| From | Top row | Comment |
+| --- | --- | --- |
+| 100 sats | `#1565c0` | `#1e88e5` |
+| 200 sats | `#00b8d4` | `#00e5ff` |
+| 500 sats | `#00bfa5` | `#1de9b6` |
+| 1,000 sats | `#ffb300` | `#ffca28` |
+| 2,000 sats | `#e65100` | `#f57c00` |
+| 5,000 sats | `#c2185b` | `#e91e63` |
+| 10,000 sats | `#d00000` | `#e62117` |
+
+These are the colors of nostr-zap-view, which follow the Super Chats of YouTube. Smaller amounts have none. Zaps of 5,000 sats and more are also drawn larger.
+
+### Room in the page
+
+The list keeps the height of two cards free while it loads, and shows the first Zaps together, so the page below it moves once, or twice if a relay is slow. To keep that room free even before the script has loaded, add this to the page:
+
+```html
+<style>any-zap:not(:defined) { display: block; min-height: 162px }</style>
+```
+
 ## How it works
 
 - **Sending** follows [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md). The Zap is signed with the visitor's [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) extension, or with a throwaway key if there is none or if they choose to be anonymous. It is paid with [WebLN](https://www.webln.guide/) if the browser has it, or with a QR code, a copied invoice or a wallet app.
@@ -76,7 +111,7 @@ With the script tag, the same function is `window.anyzap.openZapDialog`.
 - **The new Zap appears in the list** when the recipient's wallet publishes the receipt to one of the relays.
 - **Profiles** are shown as soon as one relay answers and replaced whenever a newer version arrives. The relays that a person writes to ([NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)) are asked as well. A Zap goes to the Lightning address in the newest profile found.
 - **Receipts are checked, but they are no proof of payment.** One whose Zap request isn't validly signed, or names another amount or recipient than it should, is left out. A receipt is still only the word of the recipient's wallet service, and some services sign receipts without checking who was paid.
-- **"unverified"** marks receipts that weren't signed by the recipient's current wallet provider, or that name somebody else as the recipient. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page.
+- **"unverified"** marks receipts that weren't signed by the recipient's current wallet provider, or that name somebody else as the recipient. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page. After the last Zap, it links to them.
 - **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
 - **A post that isn't found** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there. So that only helps to find the post, on the relays its author writes to.
 - **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
@@ -102,7 +137,7 @@ Zap receipts live on relays, and the recipient's wallet publishes them where the
 
 ### What visitors' browsers connect to
 
-The relays above, the relays that the people shown write to (for their profiles), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+The relays above, the relays that the people shown write to (for their profiles), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` that shows Zaps does this when it comes into view, everything else when it is pressed.
 
 ### Links from the setup page
 

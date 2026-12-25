@@ -19,8 +19,18 @@ export const PROFILE_RELAYS = [
 /** How many receipts one page asks for. */
 export const PAGE_SIZE = 20;
 
-/** How many supporters <any-zap> shows in the page. */
-export const MAX_SUPPORTERS = 10;
+/** How many Zaps <any-zap> lists in the page at first, and how many more with each press. */
+export const LISTED_ZAPS = 5;
+export const MORE_ZAPS = 10;
+
+/** How many Zaps <any-zap show="row"> has at most. Those that don't fit in the row aren't shown. */
+export const ROW_ZAPS = 10;
+
+/** Most pages that one press asks for, if hardly any receipt on them can be verified. */
+export const MAX_PAGES_AT_ONCE = 3;
+
+/** How long the list in the page waits for further relays once it has something to show. */
+export const SETTLE_MS = 1500;
 
 /** Longest wait for a relay to answer. A relay that is still silent is skipped. */
 export const RELAY_TIMEOUT_MS = 8000;
@@ -49,8 +59,16 @@ export const RECONNECT_AFTER_MS = 3000;
 /** The comment travels in a URL, and some servers refuse long ones. */
 export const MAX_COMMENT_LENGTH = 300;
 
-export const PRESET_AMOUNTS = [21, 100, 500, 1000, 5000, 10000];
+/** The stops of the scale in the form. Any other amount can be typed. */
+export const SCALE = [21, 100, 200, 500, 1000, 2000, 5000, 10000];
 
+/** The amount that the form starts with. */
+export const FIRST_AMOUNT = 100;
+
+/**
+ * From how many sats a Zap gets which color. The colors are in styles/common.css. Both are those of
+ * nostr-zap-view, which follow the Super Chats of YouTube. A test holds them.
+ */
 export const AMOUNT_CLASSES: ReadonlyArray<readonly [number, string]> = [
   [10000, "zap-amount-10k"],
   [5000, "zap-amount-5k"],
@@ -60,6 +78,15 @@ export const AMOUNT_CLASSES: ReadonlyArray<readonly [number, string]> = [
   [200, "zap-amount-200"],
   [100, "zap-amount-100"],
 ];
+
+/** From how many sats a Zap is drawn larger. */
+const BIG_AMOUNT = 5000;
+
+/** The classes for the color and size of an amount. Smaller ones have no color. */
+export function amountClasses(sats: number, hasColor: boolean): string[] {
+  const color = hasColor ? AMOUNT_CLASSES.find(([minimum]) => sats >= minimum)?.[1] : undefined;
+  return [...(color ? [color] : []), ...(sats >= BIG_AMOUNT ? ["big"] : [])];
+}
 
 export const DEFAULT_WALLET = "lightning:";
 

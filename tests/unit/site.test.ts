@@ -14,7 +14,7 @@ const settings = (more: Partial<EmbedSettings> = {}): EmbedSettings => ({
   id: npub,
   relays: [],
   perPage: false,
-  supporters: true,
+  show: "list",
   label: "",
   ...more,
 });
@@ -67,7 +67,7 @@ test("writes code that nothing in the settings can break out of", () => {
       npub,
       relays: ["wss://one.test", "wss://two.test"],
       color: "#ff0000",
-      supporters: false,
+      show: "button",
       label: "</any-zap><script>alert(1)</script>",
     }),
   );
