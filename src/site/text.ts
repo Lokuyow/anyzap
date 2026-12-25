@@ -4,7 +4,7 @@ import type { Show } from "./settings.ts";
 
 const ja = {
   otherLanguage: "English",
-  headline: ["何でもZapできる", "ボタンを作る。"],
+  headline: ["何にでもZapできる", "ボタンを作る。"],
   tagline: "IDかURLを入れると、埋め込みコードとリンクができます。ログイン不要。",
   source: "GitHubで見る",
   readme: "詳しい使い方",
