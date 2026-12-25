@@ -14,6 +14,8 @@ export interface Target {
   eventId?: string;
   address?: string;
   kind?: number;
+  /** The address of a web page or relay, spelled the one way that its Zaps use. */
+  url?: string;
   /** The recipient is only the contact that a relay names, so the sender has to confirm them. */
   isContact?: boolean;
   relayHints: string[];
@@ -108,6 +110,7 @@ function externalTarget(type: "page" | "relay", url: string, recipient: string):
     type,
     pubkey: recipient,
     address,
+    url,
     relayHints: [],
     receiptFilter: { kinds: [9735], "#a": [address] },
   };
@@ -144,12 +147,12 @@ export async function resolveTarget(input: string, recipient?: string): Promise<
 }
 
 /** The contact in a relay's information document (NIP-11). */
-export async function fetchRelayContact(relay: string): Promise<string> {
+export async function fetchRelayContact(relay: string, timeoutMs = LNURL_TIMEOUT_MS): Promise<string> {
   let info: { pubkey?: unknown } | null;
   try {
     const response = await fetch(relay.replace(/^wss:/, "https:"), {
       headers: { accept: "application/nostr+json" },
-      signal: AbortSignal.timeout(LNURL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       credentials: "omit",
     });
     info = (await response.json()) as typeof info;

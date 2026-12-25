@@ -24,6 +24,7 @@ export class SetupPage {
   readonly #recipientField: IdField;
 
   readonly #scope = h("fieldset", { hidden: true });
+  /** What to know about the recipient of a relay's Zaps. */
   readonly #contact = h("div", { class: "note", hidden: true });
   readonly #whoHint = h("p", { class: "hint" });
   readonly #color = h("input", { type: "color", value: STANDARD_COLOR });
@@ -80,7 +81,7 @@ export class SetupPage {
     this.#recipientField = new IdField({
       text,
       label: text.whoLabel,
-      placeholder: "npub1...",
+      placeholder: "npub1... / name@domain",
       accountsOnly: true,
       onRead: (reading) => {
         this.#recipient = reading?.id;
@@ -336,7 +337,14 @@ export class SetupPage {
     const lookup = (this.#relayLookup = new AbortController());
     let isContact = false;
     this.#person.check(id, this.#recipient, [], {
-      onContact: () => (isContact = true),
+      onDoubt: (doubt) => {
+        isContact = doubt === "contact";
+        const { otherAdmin, unknownAdmin } = this.#text;
+        const note = doubt === "otherAdmin" ? otherAdmin : doubt === "unknownAdmin" ? unknownAdmin : undefined;
+        if (!note) return;
+        this.#contact.replaceChildren(h("p", {}, note));
+        this.#contact.hidden = false;
+      },
       onNobody: () => {
         this.#nobody = true;
         this.#update();

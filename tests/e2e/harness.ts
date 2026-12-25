@@ -28,6 +28,8 @@ export class World {
   readonly wallet: Person;
   /** What other addresses answer, as JSON. */
   readonly documents: Record<string, unknown> = {};
+  /** How long those answers take. */
+  documentDelayMs = 0;
   /** The Zap requests that the wallet got, with the invoice it made for each. */
   readonly orders: Array<{ host: string; request: NostrEvent; invoice: string }> = [];
   readonly #open = new Set<{ url: string; id: string; filters: Filter[]; socket: WebSocketRoute }>();
@@ -81,11 +83,16 @@ export class World {
     });
     await page.route(
       ({ href }) => href in this.documents,
-      (route) =>
-        route.fulfill({
-          json: this.documents[route.request().url()],
-          headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
-        }),
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, this.documentDelayMs));
+        // The page may have stopped waiting by then.
+        await route
+          .fulfill({
+            json: this.documents[route.request().url()],
+            headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
+          })
+          .catch(() => {});
+      },
     );
     await page.routeWebSocket(/^wss:/, (socket) => this.#serve(socket));
     await page.goto(`https://site.test/${options.path ?? ""}`);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { neventEncode, npubEncode, noteEncode, nsecEncode } from "nostr-tools/nip19";
+import { neventEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { launch, World } from "./harness.ts";
@@ -164,6 +164,13 @@ test("offers a relay's contact as the recipient, and leaves the choice to the ow
   await page.locator("pre").getByText(`to="${npub}"`).waitFor();
   await page.getByText("リレーが連絡先として公開している").waitFor({ state: "hidden" });
   await page.getByText("Zapを受け取れます。").waitFor();
+  assert.equal(await page.getByText("送る人にはそのことを伝え").count(), 0);
+
+  // Somebody else is allowed, but whoever makes the button learns what senders will be told.
+  await recipient(page).fill(npubEncode(bob.pubkey));
+  await page.getByText("管理者とは別のアカウントです。送る人にはそのことを伝え").waitFor();
+  await page.locator("pre").getByText(`to="${npubEncode(bob.pubkey)}"`).waitFor();
+  await shoot(page, "29-setup-other-admin");
 
   // A mistyped recipient must not turn into the relay's contact without a word.
   await recipient(page).fill(`${npub}x`);
@@ -178,6 +185,23 @@ test("offers a relay's contact as the recipient, and leaves the choice to the ow
   assert.equal(await page.locator("pre").isVisible(), false);
   await recipient(page).fill(npub);
   await page.locator("pre").getByText("wss://quiet.test").waitFor();
+  await page.getByText("管理者かどうかを確かめられませんでした。送る人にはそのことを伝え").waitFor();
+});
+
+test("makes a button for somebody else from whatever names them", async () => {
+  const w = world();
+  w.documents["https://example.com/.well-known/nostr.json?name=alice"] = { names: { alice: alice.pubkey } };
+  const page = await setup(w, { mobile: true });
+  await target(page).fill("https://example.com/post");
+  for (const name of [`https://njump.me/${npub}`, `https://njump.me/${nprofileEncode({ pubkey: alice.pubkey })}`, `nostr:${npub}`, "alice@example.com"]) {
+    await recipient(page).fill("");
+    await page.locator("pre").waitFor({ state: "hidden" });
+    await recipient(page).fill(name);
+    await page.locator("pre").getByText("https://example.com/post").waitFor();
+    assert.match(await code(page), /to="n(pub|profile)1/, name);
+    await page.getByText("Zapを受け取れます。").waitFor();
+  }
+  await shoot(page, "30-setup-for-others");
 });
 
 test("throws a secret key away, and says what else is wrong", async () => {
@@ -191,7 +215,7 @@ test("throws a secret key away, and says what else is wrong", async () => {
   await page.getByText("読み取れませんでした。").waitFor();
   await target(page).fill(npubEncode(bob.pubkey));
   await page.getByText("このままではZapを受け取れません。").waitFor();
-  await page.getByText("Lightningアドレスを設定してください").waitFor();
+  await page.getByText("このアカウントの持ち主が、自分のNostrプロフィールに").waitFor();
   await target(page).fill("nobody@example.com");
   await page.getByText("見つかりませんでした。npubを").waitFor();
   assert.equal(await page.locator("pre").isVisible(), false);
@@ -290,6 +314,8 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   assert.equal(await page.getByText("Red Cross").count(), 0);
   await page.locator(".zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
+  await page.locator("dialog").getByRole("button", { name: "Zap", exact: true }).and(page.locator(":enabled")).waitFor();
+  assert.equal(await page.getByText("ボタンを置いた人が決めています").count(), 0);
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert.equal(await page.locator(".share .person-name").innerText(), "Alice");
@@ -299,6 +325,26 @@ test("a shared link can't pass somebody else off as the recipient", async () => 
   await page.evaluate(() => (location.hash = "#target=https://redcross.test"));
   await page.getByText("このリンクは正しくない").waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
+});
+
+test("a shared link says when a relay names another administrator, and nothing when it names the recipient", async () => {
+  const w = world();
+  w.documents["https://relay.test/"] = { pubkey: bob.pubkey };
+  w.documents["https://own.test/"] = { pubkey: alice.pubkey };
+  const open = (relay: string) =>
+    w.page(browser, "", { path: `anyzap/zap/#target=${relay}&to=${npub}`, locale: "ja-JP", mobile: true });
+  const other = await open("wss://relay.test");
+  await other.locator(".share > .note").getByText("管理者とは別の人に届きます").waitFor();
+  await other.locator(".zap-button").click();
+  await other.locator("dialog").getByText("alice@good.wallet.test").waitFor();
+  await other.locator("dialog").getByLabel("このアカウントに送る").waitFor();
+  assert.ok(await other.locator(".send-view .primary-button").isDisabled());
+
+  const own = await open("wss://own.test");
+  await own.locator(".zap-button").click();
+  await own.locator(".send-view .primary-button:enabled").waitFor();
+  assert.equal(await own.locator(".share > .note").isVisible(), false);
+  assert.equal(await own.getByRole("checkbox").count(), 0);
 });
 
 test("a shared link can't claim to be the author of a post that isn't found", async () => {
