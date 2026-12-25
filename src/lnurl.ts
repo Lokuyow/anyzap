@@ -1,0 +1,163 @@
+import { bech32 } from "@scure/base";
+import { LNURL_TIMEOUT_MS } from "./config.ts";
+import type { Profile } from "./profiles.ts";
+import type { NostrEvent } from "./types.ts";
+
+export type ZapErrorCode =
+  | "noPost"
+  | "noRecipient"
+  | "relayUnreachable"
+  | "noRelayContact"
+  | "noProfile"
+  | "noAddress"
+  | "walletUnreachable"
+  | "zapsUnsupported"
+  | "walletInvalid"
+  | "walletRefused"
+  | "wrongAmount"
+  | "notSigned"
+  | "badSignature";
+
+/** A failure that the widget can explain to the person using it. */
+export class ZapError extends Error {
+  readonly code: ZapErrorCode;
+  /** The wallet's own words, if it gave any. */
+  readonly detail: string | undefined;
+
+  constructor(code: ZapErrorCode, detail?: string) {
+    super(detail ? `${code}: ${detail}` : code);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+/** What the recipient's Lightning address server answered. */
+export interface ZapProvider {
+  /** The Lightning address, or the server's host when there is only a lud06. */
+  label: string;
+  lnurl: string;
+  callback: string;
+  /** Signs the Zap receipts of this provider. */
+  nostrPubkey: string;
+  minMsats: number;
+  maxMsats: number;
+  commentAllowed: number;
+}
+
+const HEX_KEY = /^[0-9a-f]{64}$/i;
+const LIGHTNING_ADDRESS = /^([a-z0-9._+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)$/i;
+
+/** Returns the LNURL-pay address of a profile, or undefined if it has no valid one. */
+export function payEndpoint(profile: Pick<Profile, "lud16" | "lud06">): { url: string; label: string } | undefined {
+  const address = profile.lud16?.match(LIGHTNING_ADDRESS);
+  if (address) {
+    const [label, name, domain] = address as unknown as [string, string, string];
+    return { url: `https://${domain}/.well-known/lnurlp/${encodeURIComponent(name.toLowerCase())}`, label };
+  }
+  if (profile.lud06) {
+    try {
+      const { prefix, words } = bech32.decode(profile.lud06.toLowerCase() as `${string}1${string}`, 2000);
+      const url = new URL(new TextDecoder().decode(bech32.fromWords(words)));
+      if (prefix === "lnurl" && url.protocol === "https:") return { url: url.href, label: url.host };
+    } catch {
+      // Not a valid LNURL.
+    }
+  }
+  return undefined;
+}
+
+export const encodeLnurl = (url: string): string =>
+  bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(url)), 2000);
+
+const PROVIDER_LIFETIME_MS = 5 * 60 * 1000;
+const providers = new Map<string, { provider: Promise<ZapProvider>; expiresAt: number }>();
+
+/** Asks a Lightning address server how to zap. An answer is used again for a few minutes. */
+export function findProvider(endpoint: { url: string; label: string }): Promise<ZapProvider> {
+  const known = providers.get(endpoint.url);
+  if (known && known.expiresAt > Date.now()) return known.provider;
+  const provider = fetchProvider(endpoint);
+  providers.set(endpoint.url, { provider, expiresAt: Date.now() + PROVIDER_LIFETIME_MS });
+  provider.catch(() => providers.delete(endpoint.url));
+  return provider;
+}
+
+export async function fetchProvider(endpoint: { url: string; label: string }): Promise<ZapProvider> {
+  const data = await fetchJson(endpoint.url);
+  const { callback, allowsNostr, nostrPubkey, minSendable, maxSendable, commentAllowed } = data;
+
+  if (allowsNostr !== true || typeof nostrPubkey !== "string" || !HEX_KEY.test(nostrPubkey)) {
+    throw new ZapError("zapsUnsupported");
+  }
+  if (typeof callback !== "string" || !isHttpsUrl(callback)) {
+    throw new ZapError("walletInvalid");
+  }
+  return {
+    label: endpoint.label,
+    lnurl: encodeLnurl(endpoint.url),
+    callback,
+    nostrPubkey: nostrPubkey.toLowerCase(),
+    minMsats: Number(minSendable) || 1000,
+    maxMsats: Number(maxSendable) || Infinity,
+    commentAllowed: Number(commentAllowed) || 0,
+  };
+}
+
+/** Asks for the invoice of a signed Zap request and checks that it is for the right amount. */
+export async function requestInvoice(provider: ZapProvider, request: NostrEvent, msats: number): Promise<string> {
+  const url = new URL(provider.callback);
+  url.searchParams.set("amount", String(msats));
+  url.searchParams.set("nostr", JSON.stringify(request));
+  url.searchParams.set("lnurl", provider.lnurl);
+  const comment = request.content;
+  if (comment && comment.length <= provider.commentAllowed) url.searchParams.set("comment", comment);
+
+  const { pr } = await fetchJson(url.href);
+  if (typeof pr !== "string") throw new ZapError("walletInvalid");
+  if (invoiceMsats(pr) !== msats) throw new ZapError("wrongAmount");
+  return pr;
+}
+
+/** The amount in the readable part of a BOLT 11 mainnet invoice, or undefined if it has none. */
+export function invoiceMsats(invoice: string): number | undefined {
+  const match = invoice.match(/^lnbc(\d+)([munp]?)1[02-9ac-hj-np-z]+$/i);
+  if (!match) return undefined;
+  const amount = BigInt(match[1]!);
+  switch (match[2]!.toLowerCase()) {
+    case "m":
+      return Number(amount * 100_000_000n);
+    case "u":
+      return Number(amount * 100_000n);
+    case "n":
+      return Number(amount * 100n);
+    case "p":
+      return amount % 10n === 0n ? Number(amount / 10n) : undefined;
+    default:
+      return Number(amount * 100_000_000_000n);
+  }
+}
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+async function fetchJson(url: string): Promise<Record<string, unknown>> {
+  let data: unknown;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(LNURL_TIMEOUT_MS), credentials: "omit" });
+    // LNURL servers also describe errors in JSON when the HTTP status is an error.
+    data = await response.json();
+  } catch {
+    throw new ZapError("walletUnreachable");
+  }
+  if (!data || typeof data !== "object") throw new ZapError("walletInvalid");
+  const answer = data as Record<string, unknown>;
+  if (answer.status === "ERROR") {
+    throw new ZapError("walletRefused", typeof answer.reason === "string" ? answer.reason.slice(0, 200) : undefined);
+  }
+  return answer;
+}

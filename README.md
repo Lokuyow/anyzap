@@ -1,1 +1,121 @@
 # anyzap
+[![NPM](https://img.shields.io/npm/v/anyzap.svg)](https://www.npmjs.com/package/anyzap)
+
+Zap anything from anywhere, and view the Zaps it received, in one widget. Works for Nostr accounts, posts and articles, and for web pages and relays.
+
+**[Set it up on this page](https://lokuyow.github.io/anyzap/)** without writing any HTML: paste what should be zapped, choose how it looks, and get code for your site, or a link and a QR code if you have none. There is nothing to sign in to, and nothing to publish on Nostr.
+
+**[設定ページ](https://lokuyow.github.io/anyzap/)** で、IDやURLを貼って見た目を選ぶだけで、サイトに貼るコードか、配れるリンクとQRコードができます。ログインも、Nostrへの投稿も要りません。
+
+## Usage
+
+### Supporters and a Zap button
+
+```html
+<any-zap target="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3"></any-zap>
+<script src="https://cdn.jsdelivr.net/npm/anyzap@1" async></script>
+```
+
+This shows the newest Zaps in the page itself, with the picture of who sent them and the amount. A press on them opens the whole list. Text inside the element becomes the text of the button.
+
+### Any button of your own
+
+```html
+<button data-anyzap-target="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3">Zaps ⚡</button>
+<script src="https://cdn.jsdelivr.net/npm/anyzap@1" async></script>
+```
+
+The script is needed once per page. Elements that are added later work too, without any further call.
+
+### Every article of a blog
+
+```html
+<any-zap target="page" to="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3"></any-zap>
+```
+
+Put this into the template once. `page` stands for the page being viewed, so each article collects its own Zaps. The address comes from `<link rel="canonical">`, then `og:url`, then the address bar.
+
+### Attributes
+
+`<any-zap>` takes these names as they are. On any other element, put `data-anyzap-` in front, as in `data-anyzap-target`.
+
+| Attribute | |
+| --- | --- |
+| `target` | What to zap and view: an npub, nprofile, note, nevent or naddr, the `https://` address of a web page, `page` for the page being viewed, or the `wss://` address of a relay. |
+| `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. |
+| `relays` | (Optional) Comma-separated relays. Received Zaps are read from them, and the receipts of new Zaps are requested on them. |
+| `show` | (Optional, `<any-zap>` only) `button` leaves the supporters out and loads nothing until it is pressed. |
+| `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With supporters on the page, the Zap button always opens the form. |
+| `heading` | (Optional) Heading of the dialog. By default the shortened target. |
+| `color` | (Optional) Color of the main buttons, as `#rgb` or `#rrggbb`. |
+| `amount-colors` | (Optional) `false` turns off the colors by amount. |
+| `anonymous` | (Optional) Ticks "Zap anonymously" from the start. |
+| `lang` | (Optional) `en` or `ja`. By default the visitor's language, or English. |
+
+### From JavaScript
+
+```sh
+npm i anyzap
+```
+
+```js
+import "anyzap"; // makes the elements on the page work
+
+import { openZapDialog } from "anyzap";
+openZapDialog({ target: "npub1...", relays: ["wss://relay.damus.io"], view: "send" });
+
+document.querySelector("any-zap").open("send");
+```
+
+With the script tag, the same function is `window.anyzap.openZapDialog`.
+
+## How it works
+
+- **Sending** follows [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md). The Zap is signed with the visitor's [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) extension, or with a throwaway key if there is none or if they choose to be anonymous. It is paid with [WebLN](https://www.webln.guide/) if the browser has it, or with a QR code, a copied invoice or a wallet app.
+- **Before sending,** the form says what everyone will be able to see.
+- **The new Zap appears in the list** when the recipient's wallet publishes the receipt to one of the relays.
+- **Profiles** are shown as soon as one relay answers and replaced whenever a newer version arrives. The relays that a person writes to ([NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)) are asked as well. A Zap goes to the Lightning address in the newest profile found.
+- **Receipts are checked, but they are no proof of payment.** One whose Zap request isn't validly signed, or names another amount or recipient than it should, is left out. A receipt is still only the word of the recipient's wallet service, and some services sign receipts without checking who was paid.
+- **"unverified"** marks receipts that weren't signed by the recipient's current wallet provider, or that name somebody else as the recipient. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page.
+- **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
+- **A post that isn't found** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there. So that only helps to find the post, on the relays its author writes to.
+- **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
+- **A relay without `to`** is asked for the contact in its information document ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)). A contact isn't necessarily who takes the money, so the visitor has to confirm that account before sending.
+
+### What visitors' browsers connect to
+
+The relays, the profile relays, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` with supporters does this when it comes into view, everything else when it is pressed.
+
+### Links from the setup page
+
+A shared link holds its settings after the `#`, so they aren't sent to the server that hosts the page. Anyone can make such a link. It can name a target, a recipient, relays and a color, but no words: the names on the page come from the target and from the recipient's profile. If the link chose the recipient, the page says so before the form opens.
+
+## Coming from nostr-zap-view or nostr-zap
+
+Buttons made for [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) 1 (`data-nzv-id`) and [nostr-zap](https://github.com/SamSamskies/nostr-zap) (`data-npub`) work as they are. Replace the address of the script:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/anyzap@1"></script>
+```
+
+- **The dialog of a `data-nzv-id` button** now also has a Zap button. The totals are gone, because the nostr.band service that they came from no longer exists.
+- **If an old script is still on the page,** it keeps its own buttons, so that a press doesn't open two dialogs. New ones with `<any-zap>` or `data-anyzap-target` work next to it.
+- **In code,** `import "anyzap"` takes the place of calling `nostrZapView()`. The other exports of nostr-zap-view have no counterpart.
+
+## Development
+
+Needs Node.js 22.18 or later.
+
+```sh
+npm install
+npm run dev        # setup page on http://localhost:5190/
+npm test           # unit tests
+npx playwright install chromium
+npm run test:e2e   # in a browser, with relays and a wallet inside the test
+```
+
+`npm run build` also writes `assets/site.js`, the script of the setup page, which GitHub Pages serves from the repository. Commit it when it changes. A test checks that.
+
+## Credits
+
+anyzap grew out of [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) by Lokuyow (MIT). The sending part is based on [nostr-zap](https://github.com/SamSamskies/nostr-zap) by Sam Samskies (MIT). How web pages are named follows [nostr-components](https://github.com/saiy2k/nostr-components) by saiy2k (MIT). [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) has the licenses of these and of the libraries inside.

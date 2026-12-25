@@ -1,0 +1,159 @@
+import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools/pure";
+import { invoiceMsats, ZapError } from "./lnurl.ts";
+import type { Target } from "./target.ts";
+import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
+
+/** Generous, because with a visitor whose clock is slow, every new receipt has a date in the future. */
+const MAX_CLOCK_ERROR_SECONDS = 24 * 60 * 60;
+
+export interface ZapReceipt {
+  id: string;
+  createdAt: number;
+  /** Who signed the receipt: normally the recipient's wallet provider. */
+  signer: string;
+  /** Who the sender meant to pay. */
+  recipient?: string;
+  /** Who sent the Zap, or undefined if they sent it anonymously. */
+  sender?: string;
+  comment: string;
+  msats: number;
+  invoice: string;
+  /** The event that was zapped, when it wasn't the profile itself. */
+  zappedEventId?: string;
+  zappedAddress?: string;
+}
+
+/** Who receives the Zaps, and the key that their wallet provider signs receipts with. */
+export interface Payee {
+  pubkey: string;
+  signer: string;
+}
+
+/**
+ * Whether a receipt comes from the payee's provider and is about them. Many people share one
+ * provider, so its signature alone could also belong to a Zap that somebody sent to themselves.
+ */
+export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boolean =>
+  signer === payee.signer && recipient === payee.pubkey;
+
+export function buildZapRequest(params: {
+  target: Target;
+  recipient: string;
+  kind?: number;
+  msats: number;
+  comment: string;
+  relays: string[];
+  lnurl: string;
+}): EventTemplate {
+  const { target, recipient, kind, msats, comment, relays, lnurl } = params;
+  const tags = [
+    ["relays", ...relays],
+    ["amount", String(msats)],
+    ["lnurl", lnurl],
+    ["p", recipient],
+  ];
+  if (target.eventId) tags.push(["e", target.eventId]);
+  if (target.address) tags.push(["a", target.address]);
+  if (kind !== undefined) tags.push(["k", String(kind)]);
+  return { kind: 9734, created_at: Math.floor(Date.now() / 1000), content: comment, tags };
+}
+
+/** Signs with a throwaway key, so nothing links the Zap to the sender's Nostr account. */
+export function signAnonymously(template: EventTemplate): NostrEvent {
+  return finalizeEvent({ ...template, tags: [...template.tags, ["anon"]] }, generateSecretKey());
+}
+
+/** Signs with the sender's NIP-07 extension. */
+export async function signWithExtension(template: EventTemplate): Promise<NostrEvent> {
+  let signed: NostrEvent | undefined;
+  try {
+    signed = await window.nostr?.signEvent(template);
+  } catch {
+    // Most often the person declined.
+  }
+  if (!signed) throw new ZapError("notSigned");
+  const { id, pubkey, created_at, kind, tags, content, sig } = signed;
+  const event = { id, pubkey, created_at, kind, tags, content, sig };
+  const unchanged =
+    kind === template.kind && content === template.content && JSON.stringify(tags) === JSON.stringify(template.tags);
+  if (!unchanged || !verifyEvent(event)) throw new ZapError("badSignature");
+  return event;
+}
+
+/**
+ * Reads a Zap receipt (NIP-57), or returns undefined if it doesn't hold together: the Zap
+ * request inside must be signed, be about the same target, and name the invoice's amount.
+ *
+ * This doesn't show who issued the receipt. That is what `isVerified` is for.
+ */
+export function parseReceipt(event: NostrEvent, target: Target): ZapReceipt | undefined {
+  if (event.kind !== 9735) return undefined;
+  // A date in the future would keep a receipt at the top of the list for good.
+  if (event.created_at > Date.now() / 1000 + MAX_CLOCK_ERROR_SECONDS) return undefined;
+  const invoice = tagValue(event, "bolt11");
+  const description = tagValue(event, "description");
+  if (!invoice || !description) return undefined;
+
+  const request = parseRequest(description);
+  if (!request) return undefined;
+
+  const msats = invoiceMsats(invoice);
+  const requested = tagValue(request, "amount");
+  if (!msats || (requested !== undefined && Number(requested) !== msats)) return undefined;
+
+  const zappedEventId = tagValue(request, "e");
+  const zappedAddress = tagValue(request, "a");
+  const aboutTarget =
+    (target.type === "profile" && tagValue(request, "p") === target.pubkey) ||
+    (target.type === "event" && zappedEventId === target.eventId) ||
+    (target.address !== undefined && zappedAddress === target.address);
+  if (!aboutTarget) return undefined;
+
+  return {
+    id: event.id,
+    createdAt: event.created_at,
+    signer: event.pubkey,
+    recipient: tagValue(request, "p"),
+    sender: request.tags.some((tag) => tag[0] === "anon") ? undefined : request.pubkey,
+    comment: request.content.trim(),
+    msats,
+    invoice: invoice.toLowerCase(),
+    zappedEventId,
+    zappedAddress,
+  };
+}
+
+/**
+ * Some wallets damage the JSON of the Zap request: they leave line breaks in a comment unescaped,
+ * or encode the whole request twice. Undo that. The signature still has to match in the end.
+ */
+function parseRequest(description: string): NostrEvent | undefined {
+  const escaped = description.replace(
+    /[\u0000-\u001f]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  for (const candidate of new Set([description, escaped])) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      const request = (typeof parsed === "string" ? JSON.parse(parsed) : parsed) as NostrEvent;
+      if (request.kind === 9734 && verifyEvent(request)) return request;
+    } catch {
+      // Try the next one.
+    }
+  }
+  return undefined;
+}
+
+export interface ZapReceiver {
+  pubkey: string;
+  relay?: string;
+}
+
+/** The people that a post asks to zap instead of its author (NIP-57, appendix G). */
+export function zapReceivers(event: NostrEvent): ZapReceiver[] {
+  const tags = event.tags.filter((tag) => tag[0] === "zap" && /^[0-9a-f]{64}$/.test(tag[1] ?? ""));
+  const weighted = tags.some((tag) => tag[3]);
+  return tags
+    .filter((tag) => !weighted || Number(tag[3]) > 0)
+    .map((tag) => ({ pubkey: tag[1]!, relay: tag[2] || undefined }));
+}

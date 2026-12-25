@@ -1,0 +1,88 @@
+/* Sits in somebody else's page, so it takes that page's font and text color. */
+
+:host {
+  display: block;
+}
+
+:host([hidden]),
+[hidden] {
+  display: none !important;
+}
+
+.row {
+  --accent: #7f00ff;
+  --on-accent: #fff;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+button {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.supporters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border-radius: 16px;
+  text-align: left;
+}
+
+.chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 16px;
+  background: var(--zap, color-mix(in srgb, currentColor 10%, transparent));
+  color: var(--on-zap, inherit);
+  white-space: nowrap;
+}
+
+.avatar {
+  border-radius: 50%;
+  background: #fff;
+  object-fit: cover;
+}
+
+/* Said by screen readers after the supporters, and shown to nobody else. */
+.hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.zap-button {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+
+  &:hover {
+    filter: brightness(0.9);
+  }
+}

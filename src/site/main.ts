@@ -1,0 +1,81 @@
+// The setup page and the page for shared links. This isn't part of the published widget.
+import "../index.ts";
+import { h } from "../dom.ts";
+import { pickLanguage, type Language } from "../text.ts";
+import { SetupPage } from "./setup.ts";
+import { sharePage, type SharePage } from "./share.ts";
+import { siteText } from "./text.ts";
+
+const root = document.querySelector<HTMLElement>("main")!;
+const isShare = root.dataset.page === "share";
+const home = new URL(isShare ? "../" : "./", document.location.href.replace(/[?#].*/, ""));
+const REPOSITORY = "https://github.com/Lokuyow/anyzap";
+
+let shared: SharePage | undefined;
+let setup: SetupPage | undefined;
+
+function show(language: Language): void {
+  const text = siteText(language);
+  document.documentElement.lang = language;
+  const other = language === "ja" ? "en" : "ja";
+  const outside = { target: "_blank", rel: "noopener" };
+
+  shared?.close();
+  shared = undefined;
+  let page: HTMLElement;
+  if (isShare) {
+    shared = sharePage(language, document.location.hash, home);
+    page = shared.element;
+  } else {
+    const previous = setup;
+    setup = new SetupPage(language, new URL("zap/", home));
+    if (previous) setup.restore(previous);
+    page = setup.element;
+  }
+
+  root.replaceChildren(
+    h(
+      "header",
+      {},
+      h("h1", {}, h("a", { href: home.href }, "anyzap")),
+      h("button", { type: "button", class: "link-button", lang: other, onclick: () => show(other) }, text.otherLanguage),
+    ),
+    ...(isShare ? [] : [h("p", { class: "tagline" }, text.tagline)]),
+    page,
+  );
+  shared?.start();
+  if (isShare) return;
+
+  const sponsor = document.createElement("any-zap");
+  for (const [name, value] of Object.entries(SPONSOR)) sponsor.setAttribute(name, value);
+  sponsor.setAttribute("lang", language);
+  sponsor.textContent = text.sponsor;
+  root.append(
+    h(
+      "footer",
+      {},
+      h(
+        "p",
+        {},
+        h("a", { href: REPOSITORY, ...outside }, text.source),
+        " ・ ",
+        h("a", { href: `${REPOSITORY}#readme`, ...outside }, text.readme),
+      ),
+      h("p", {}, `${text.by} `, h("a", { href: "https://lokuyow.github.io/", ...outside }, "Lokuyow")),
+      h("p", {}, h("a", { href: "https://github.com/SamSamskies/nostr-zap", ...outside }, text.based)),
+      sponsor,
+    ),
+  );
+}
+
+const SPONSOR = {
+  target: "nevent1qqs87qxnhzxnyh2mhaw5wq3h5dr79xhfnd2xnhataxvjc20rcrjq8cck4glgv",
+  to: "npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3",
+  heading: "Thanks for the Zaps!",
+  relays:
+    "wss://relay.damus.io,wss://nos.lol,wss://nostr.bitcoiner.social,wss://relay.nostr.wirednet.jp,wss://yabu.me",
+};
+
+const language = pickLanguage(undefined);
+show(language);
+if (isShare) window.addEventListener("hashchange", () => show(document.documentElement.lang as Language));
