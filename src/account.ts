@@ -5,7 +5,8 @@ type EventTemplate = Pick<NostrEvent, "kind" | "created_at" | "tags" | "content"
 /** Somebody who is logged in to the page around the widget. */
 export interface Account {
   pubkey: string;
-  signEvent(template: EventTemplate): Promise<NostrEvent>;
+  /** Doesn't ask the person any more once the signal is aborted, as far as that can be stopped. */
+  signEvent(template: EventTemplate, signal: AbortSignal): Promise<NostrEvent>;
   /** What to say while it signs, if the person has to do something elsewhere. */
   waiting(): string | undefined;
 }

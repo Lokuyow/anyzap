@@ -263,6 +263,63 @@ test("signs with Nosskey, which asks above the form each time, and keeps the for
   }
 });
 
+test("doesn't ask in Nosskey any more if the person left while it was loading", async () => {
+  const w = world();
+  const { page } = await open(w, "blank", { mobile: true });
+  const nosskey = await NosskeyApp.on(page, bob);
+  await page.goto(`https://site.test/${share}`);
+  await loginButton(page).click();
+  await page.locator('[data-method="nosskey"]').click();
+  await nosskey.approve();
+  const loggedIn = page.getByRole("button", { name: "アカウント: Bob" });
+  await loggedIn.waitFor();
+  const question = page.getByRole("button", { name: "Nosskey の確認をやめる" });
+
+  const leave = {
+    "goes back": () => page.locator(".back-button").click(),
+    "closes the dialog": () => page.locator(".close-button").click(),
+    "goes back, and sends again before it has loaded": async () => {
+      await page.locator(".back-button").click();
+      await zapInDialog(page).click();
+      await send(page).click();
+    },
+  };
+  for (const [name, act] of Object.entries(leave)) {
+    // Each visit loads Nosskey anew, with the first signature.
+    await page.reload();
+    await loggedIn.waitFor();
+    nosskey.asked.length = 0;
+    w.orders.length = 0;
+    nosskey.delayMs = 1000;
+    await zap(page).click();
+    await address(page).waitFor();
+    await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+    await page.getByLabel("コメント").fill("いい記事だった");
+    await send(page).click();
+    await page.getByRole("button", { name: "Nosskeyで許可してください" }).waitFor();
+    await act();
+    const sendsAgain = name.includes("again");
+    if (!sendsAgain) {
+      await page.waitForTimeout(2000);
+      assert.deepEqual(nosskey.asked, [], name);
+      assert.equal(await question.isVisible(), false, name);
+      // What was entered is kept on the way back, but not in a new dialog.
+      const isOpen = await zapInDialog(page).isVisible();
+      await (isOpen ? zapInDialog(page) : zap(page)).click();
+      await address(page).waitFor();
+      assert.equal(await page.getByLabel("コメント").inputValue(), isOpen ? "いい記事だった" : "", name);
+      assert.equal(await send(page).innerText(), isOpen ? "500 satsを送る" : "100 satsを送る", name);
+      assert.equal(await page.getByText("署名されませんでした").count(), 0, name);
+      await send(page).click();
+    }
+    await nosskey.approve();
+    await page.locator(".invoice-view").waitFor();
+    assert.deepEqual(nosskey.asked, ["signEvent"], name);
+    assert.equal(w.orders.length, 1, name);
+    assert.equal(w.orders[0]!.request.pubkey, bob.pubkey, name);
+  }
+});
+
 test("says why Nosskey can't be chosen in a browser without passkeys", async () => {
   const { page } = await open(world(), "blank");
   await page.addInitScript(() => Reflect.deleteProperty(window, "PublicKeyCredential"));

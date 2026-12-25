@@ -63,7 +63,7 @@ export class ZapDialog implements ZapDialogHandle {
   /** Counts up when the person leaves the form, so that a Zap they walked away from isn't paid. */
   #attempt = 0;
   /** Stops waiting for a signature, which may never come. */
-  #leave = (): void => {};
+  #signing: AbortController | undefined;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const { client, profiles } = sharedStores();
@@ -207,7 +207,7 @@ export class ZapDialog implements ZapDialogHandle {
     closeButton.addEventListener("click", () => this.close());
     this.#back.addEventListener("click", () => {
       this.#attempt++;
-      this.#leave();
+      this.#signing?.abort();
       this.#show(this.#views.invoice.hidden ? "list" : "send");
       this.#focus();
     });
@@ -290,8 +290,9 @@ export class ZapDialog implements ZapDialogHandle {
       if (anonymous) request = signAnonymously(template);
       else {
         this.#send.showProgress(account?.waiting());
-        const left = new Promise<undefined>((resolve) => (this.#leave = () => resolve(undefined)));
-        request = await Promise.race([signAsSender(template, account), left]);
+        const { signal } = (this.#signing = new AbortController());
+        const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
+        request = await Promise.race([signAsSender(template, account, signal), left]);
         if (request && !account) this.#send.showExtension(request.pubkey);
       }
       if (!request || abandoned()) return;
@@ -332,6 +333,7 @@ export class ZapDialog implements ZapDialogHandle {
     clearInterval(this.#extensionTimer);
     this.#invoice.clear();
     this.#abort.abort();
+    this.#signing?.abort();
     this.#feed.close();
     this.#host.remove();
   }
