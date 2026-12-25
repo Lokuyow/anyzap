@@ -495,6 +495,15 @@ test("the scale changes on a tap or a pull to the side, but not when a finger sc
   assert.equal(await amount.inputValue(), "10,000");
   await page.mouse.click(at(3), y);
   assert.equal(await amount.inputValue(), "500");
+
+  // Let go just outside, and then only passing over it.
+  await page.mouse.move(at(3), box.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(at(3), box.y - 6);
+  await page.mouse.up();
+  await page.mouse.move(at(3), y);
+  await page.mouse.move(at(7), y, { steps: 5 });
+  assert.equal(await amount.inputValue(), "500");
 });
 
 test("what is on its way can't be changed any more", async () => {

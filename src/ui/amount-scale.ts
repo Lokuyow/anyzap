@@ -72,6 +72,8 @@ export class AmountScale {
     });
     element.addEventListener("pointermove", (event) => {
       if (startX === undefined || !event.isPrimary) return;
+      // The button was let go outside, before the pull began.
+      if (event.buttons === 0) return void (startX = undefined);
       if (!isPulling && Math.abs(event.clientX - startX) < DRAG_PX) return;
       isPulling = true;
       element.setPointerCapture(event.pointerId);
