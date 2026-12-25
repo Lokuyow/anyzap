@@ -183,7 +183,7 @@ test("in a narrow place, keeps the name next to the picture and puts the amount 
   const sizes = [2_100_000_000, 10_000, 1000, 21];
   const events = sizes.map((sats, index) => zap(sats, { created_at: now() - 1000 - index * 60, comment: "Thanks a lot" }));
   const w = world([...events, zap(10_000, { created_at: now() - 5000, sender: alice })]);
-  w.relays["wss://purplepag.es"]!.events.push(profileEvent(bob, { name: "A rather long name ".repeat(4) }, now()));
+  w.relays["wss://purplepag.es"]!.events.push(profileEvent(bob, { name: "A rather long name ".repeat(4) }, now() + 1));
   for (const width of [180, 240, 270, 300, 600]) {
     const page = await w.page(browser, `<div style="width: ${width}px">${element()}</div>`);
     await page.locator("any-zap .card").nth(4).waitFor();
