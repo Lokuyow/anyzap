@@ -10,6 +10,8 @@ export class SignerApp {
   readonly asked: string[] = [];
   /** Whether the person approves signatures at once, or not yet. */
   approves = true;
+  /** A page on which the app wants the person to approve signatures, if it does. */
+  approvalPage: string | undefined;
   /** How far the clock of the page was put forward. */
   secondsAhead = 0;
   readonly #key = person();
@@ -61,8 +63,7 @@ export class SignerApp {
       const answer = () => reply(JSON.stringify(sign(this.#user, JSON.parse(params[0]!) as Template)));
       if (this.approves) answer();
       else {
-        // Some apps want the person to approve on a web page first.
-        this.#send(event.pubkey, { id, result: "auth_url", error: "https://signer.test/approve" });
+        if (this.approvalPage) this.#send(event.pubkey, { id, result: "auth_url", error: this.approvalPage });
         this.#waiting.push(answer);
       }
     }

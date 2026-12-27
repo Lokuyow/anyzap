@@ -38,6 +38,8 @@ export class Login {
 
   set language(language: Language) {
     this.#language = language;
+    // Signing a Zap can show a screen too, without a press of the button of the login.
+    if (this.#keytten) this.#load().catch(() => {});
     this.#render();
   }
 
@@ -113,8 +115,10 @@ export class Login {
     // As keytten.signEvent does it, but with the signal: once that is aborted, Nosskey isn't asked if
     // it was still loading. A question that is on the screen already stays, and its answer is dropped.
     const signEvent: Account["signEvent"] = async (event, signal) => {
-      await keytten.restore();
-      return (await keytten.core.createAuthService(signal).getEventSigner()).signEvent(event);
+      // Another one may be taking this one's place, after a change of the language.
+      const current = await this.#load();
+      await current.restore();
+      return (await current.core.createAuthService(signal).getEventSigner()).signEvent(event);
     };
     this.#stop = keytten.session.subscribe(({ isAuthenticated, type, pubkey }) => {
       const wasLoggedIn = currentAccount() !== undefined;

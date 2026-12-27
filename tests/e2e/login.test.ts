@@ -207,6 +207,53 @@ test("signs with a signer app on the phone, and keeps the form while that app is
   await page.getByRole("button", { name: "アカウント: Bob" }).waitFor();
 });
 
+test("leads to the page on which a signer app wants an approval, above the form, and keeps the form", async () => {
+  for (const mobile of [false, true]) {
+    const w = world();
+    const app = new SignerApp(w, "wss://signer.test", bob);
+    app.approves = false;
+    app.approvalPage = "https://signer.test/approve?id=1";
+    const { page } = await open(w, share, { mobile });
+    await page.evaluate(() => {
+      const opened: unknown[] = [];
+      Object.assign(window, { opened, open: (...args: unknown[]) => (opened.push(args), null) });
+    });
+    await logInWithApp(page, app);
+    await zap(page).click();
+    await address(page).waitFor();
+    await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+    await page.getByLabel("コメント").fill("いい記事だった");
+
+    const question = page.getByRole("heading", { name: "署名アプリの許可が必要です" });
+    const refusals = [() => page.getByRole("button", { name: "キャンセル" }).click(), () => page.keyboard.press("Escape")];
+    for (const refuse of refusals) {
+      await send(page).click();
+      await question.waitFor();
+      await refuse();
+      await page.getByText("署名されませんでした").waitFor();
+      assert.equal(await question.isVisible(), false);
+      assert.equal(await page.getByLabel("コメント").inputValue(), "いい記事だった");
+      assert.equal(await send(page).innerText(), "500 satsを送る");
+    }
+
+    await send(page).click();
+    await question.waitFor();
+    await page.getByText("signer.test", { exact: true }).waitFor();
+    await shoot(page, mobile ? "53-approval-page-mobile" : "52-approval-page");
+    // Nothing opens before the person presses.
+    assert.deepEqual(await page.evaluate(() => (window as any).opened), []);
+    await page.getByRole("button", { name: "許可のページを開く" }).click();
+    assert.equal((await page.evaluate(() => (window as any).opened))[0][0], app.approvalPage);
+    app.approve();
+    await page.locator(".invoice-view").waitFor();
+    assert.equal(await question.isVisible(), false);
+    assert.equal(w.orders.length, 1);
+    assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+    assert.equal(w.orders[0]!.request.content, "いい記事だった");
+    await page.context().close();
+  }
+});
+
 test("signs with Nosskey, which asks above the form each time, and keeps the form when it is refused", async () => {
   for (const mobile of [false, true]) {
     const w = world();
@@ -342,15 +389,22 @@ test("tries again when the login couldn't be loaded, and keeps an app when the l
   await page.unroute(/login\.js/, block);
   await logInWithApp(page, app);
 
+  // The question of the app follows the language as well, though nobody opened the login since. The
+  // app may still be connecting again when the Zap is sent.
+  app.approves = false;
+  app.approvalPage = "https://signer.test/approve";
+  w.relays["wss://signer.test"]!.delayMs = 1_500;
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Account: Bob" }).click();
-  await page.getByText("Copy npub").waitFor();
-  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Send a Zap" }).first().click();
   await address(page).waitFor();
   await send(page).click();
+  await page.getByRole("heading", { name: "Your signer app needs your approval" }).waitFor();
+  app.approve();
   await page.locator(".invoice-view").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+  await page.locator(".close-button").click();
+  await page.getByRole("button", { name: "Account: Bob" }).click();
+  await page.getByText("Copy npub").waitFor();
 });
 
 test("can be tried again after nobody answered, or after it was closed", async () => {
