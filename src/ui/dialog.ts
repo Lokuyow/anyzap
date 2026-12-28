@@ -74,15 +74,16 @@ export class ZapDialog implements ZapDialogHandle {
   #isListening = false;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
+    const recipient = options.to ? parseNpub(options.to) : undefined;
+    const about = describeTarget(options.target);
     const { client, profiles } = sharedStores();
     const { signal } = this.#abort;
     const language = pickLanguage(options.lang);
     const text = (this.#text = textFor(language));
     const theme = options.theme ?? themeOf(place);
+    current?.close();
     const login = sharedLogin();
     login.look = { language, theme };
-    const recipient = options.to ? parseNpub(options.to) : undefined;
-    const about = describeTarget(options.target);
     const target = resolveTarget(options.target, recipient);
     const configured = cleanRelays(options.relays ?? []);
     this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
@@ -174,7 +175,6 @@ export class ZapDialog implements ZapDialogHandle {
     this.#show(options.view ?? "send");
     this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
     signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
-    current?.close();
     current = this;
     document.body.append(this.#host);
     this.#dialog.showModal();

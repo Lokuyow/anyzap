@@ -910,31 +910,71 @@ test("doesn't load received Zaps while opening directly to send, until the list 
   assert.equal(await text(second, ".dialog-list .card.just-arrived .amount .number"), "21");
   await second.locator(".dialog-list .card").nth(1).waitFor();
   assert.equal(await second.locator(".dialog-list .card").count(), 2);
+  await second.context().close();
+
+  // WebLN reporting payment before the receipt arrives also loads past Zaps without losing the live receipt.
+  const w3 = world([zap(100_000, { created_at: now() - 100 })]);
+  const third = await w3.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE}"`), {
+    init: () => {
+      window.webln = { enable: async () => {}, sendPayment: async () => {} };
+    },
+  });
+  await third.click("#open");
+  await third.getByText("alice@good.wallet.test").waitFor();
+  await third.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await third.getByRole("button", { name: "Send 21 sats" }).click();
+  await third.getByRole("button", { name: "Pay with the browser wallet" }).click();
+  await third.getByText("Payment sent. Waiting for the Zap to arrive...").waitFor();
+  await third.locator(".dialog-list .card").waitFor();
+  w3.payLastOrder(ONE);
+  await third.getByText("Your Zap has arrived").waitFor();
+  assert.equal(await text(third, ".dialog-list .card.just-arrived .amount .number"), "21");
+  await third.locator(".dialog-list .card").nth(1).waitFor();
+  assert.equal(await third.locator(".dialog-list .card").count(), 2);
 });
 
 test("closes the open dialog when another one is opened", async () => {
   const w = world();
   w.relays[PROFILES]!.events.push(profileEvent(bob, { name: "Bob", lud16: "bob@other.wallet.test" }, 2000));
   const page = await w.page(browser, "");
-  const open = (options: Record<string, unknown>) =>
+  const open = (options: Record<string, unknown>, saveAs?: string) =>
     page.evaluate(
-      (opts) => (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog(opts),
-      options,
+      ({ opts, key }) => {
+        const handle = (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): { close(): void } } }).anyzap.openZapDialog(opts);
+        if (key) (window as unknown as Record<string, unknown>)[key] = handle;
+      },
+      { opts: options, key: saveAs },
     );
-  await open({ target: npub, relays: [ONE] });
+  await open({ target: npub, relays: [ONE], lang: "en" }, "__first");
   await page.getByText("alice@good.wallet.test").waitFor();
   const threw = await page.evaluate(() => {
     try {
-      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({ target: "not-a-target" });
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target: "not-a-target",
+        lang: "ja",
+        theme: "dark",
+      });
       return false;
     } catch {
       return true;
     }
   });
   assert.equal(threw, true);
-  assert.equal(await page.locator("dialog").count(), 1);
+  assert.equal(await page.locator("dialog[open]").count(), 1);
   await page.getByText("alice@good.wallet.test").waitFor();
+
+  // The failed call must not overwrite shared login settings, and opening a replacement closes keytten too.
+  await page.getByRole("button", { name: "Log in to show my name" }).click();
+  await page.locator('[data-method="nip46"]').waitFor();
+  assert.doesNotMatch(await page.locator('[data-method="nip46"]').innerText(), /[\u3040-\u30ff\u4e00-\u9faf]/);
   await open({ target: npubEncode(bob.pubkey), relays: [ONE] });
+  await page.locator('[data-method="nip46"]').waitFor({ state: "hidden" });
   await page.getByText("bob@other.wallet.test").waitFor();
-  assert.equal(await page.locator("dialog").count(), 1);
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+
+  // Closing the stale handle must not close the replacement dialog.
+  await page.evaluate(() => (window as unknown as { __first: { close(): void } }).__first.close());
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+  await page.getByText("bob@other.wallet.test").waitFor();
 });
