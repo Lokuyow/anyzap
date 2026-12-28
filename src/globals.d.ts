@@ -8,6 +8,11 @@ declare module "*.svg" {
   export default dataUrl;
 }
 
+/** The version of the package, filled in by the build. */
+declare const VERSION: string;
+/** Whether this is the build for bundlers, filled in by the build. */
+declare const IS_MODULE: boolean;
+
 interface Window {
   /** NIP-07 */
   nostr?: {

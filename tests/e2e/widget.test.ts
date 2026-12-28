@@ -76,7 +76,7 @@ test("sends a Zap and shows it in the list as soon as the receipt arrives", asyn
   await page.click("#open");
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByText("this Zap will be anonymous").waitFor();
+  await page.getByText("Your name won't be shown").waitFor();
   await page.getByRole("radio", { name: "500 sats", exact: true }).check();
   await page.getByPlaceholder("Comment (optional)").fill("ありがとう！");
   await shoot(page, "2-send");
@@ -450,7 +450,7 @@ test("speaks the visitor's language, or the one that the button names", async ()
   await page.click("#open");
   await page.locator(".dialog-list").getByText("匿名", { exact: true }).waitFor();
   await page.locator(".footer .zap-button").click();
-  await page.getByText("匿名のZapになります").waitFor();
+  await page.getByText("名前は出ません").waitFor();
   await page.getByRole("radio", { name: "500 sats", exact: true }).check();
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("button", { name: "500 satsを送る" }).click();
@@ -774,7 +774,8 @@ test("shows who the Zap will be from once a button is pressed, and never asks th
   await accept(page, bob.pubkey);
   await page.getByRole("button", { name: "Try again" }).press("Enter");
   await sender(page).getByText("Bob <img").waitFor();
-  assert.equal(await page.locator(".show-me").isVisible(), false);
+  // The same button now leads to the login, for another account.
+  assert.equal(await page.getByRole("button", { name: "Change the account" }).isVisible(), true);
   assert.match(await page.evaluate(() => document.querySelector("body > div:last-child")!.shadowRoot!.activeElement!.textContent!), /^Bob/);
   assert.equal(await page.getByLabel("Comment (optional)").inputValue(), "Nice post");
   await page.getByLabel("Zap anonymously").check();
@@ -794,7 +795,7 @@ test("shows who the Zap will be from once a button is pressed, and never asks th
   await page.locator(".back-button").click();
   await sender(page).getByText("寿寿寿").waitFor();
   assert.equal(await timesAsked(page), 2);
-  assert.ok((await sender(page).boundingBox())!.height < 45);
+  assert.ok((await page.locator(".draft .sender-name").boundingBox())!.height < 25);
   assert.ok(await page.locator(".send-view").evaluate((node) => node.scrollWidth <= node.clientWidth));
   await shoot(page, "12-sender-long");
 

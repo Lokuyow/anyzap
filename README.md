@@ -3,7 +3,7 @@
 
 Zap anything from anywhere, and view the Zaps it received, in one widget. Works for Nostr accounts, posts and articles, and for web pages and relays.
 
-**[Set it up on this page](https://lokuyow.github.io/anyzap/)** without writing any HTML: paste what should be zapped, choose how it looks, and get code for your site, or a link and a QR code if you have none. There is nothing to sign in to, and nothing to publish on Nostr.
+**[Set it up on this page](https://lokuyow.github.io/anyzap/)** without writing any HTML: paste what should be zapped, choose how it looks, and get code for your site, or a link and a QR code if you have none. You need no account for that, and nothing has to be published on Nostr.
 
 **[設定ページ](https://lokuyow.github.io/anyzap/)** で、IDやURLを貼って見た目を選ぶだけで、サイトに貼るコードか、配れるリンクとQRコードができます。ログインも、Nostrへの投稿も要りません。
 
@@ -106,7 +106,7 @@ The list keeps the height of two cards free while it loads, and shows the first 
 
 ## How it works
 
-- **Sending** follows [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md). The Zap is signed with the visitor's [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) extension, or with a throwaway key if there is none or if they choose to be anonymous. The form shows the name of the visitor's account once they press a button for that, and doesn't ask the extension before. It is paid with a QR code, a copied invoice or a wallet app, or, if the browser has [WebLN](https://www.webln.guide/), with a button for that. Such a wallet is only asked when the visitor presses the button, because it may have a budget for the site and pay without asking.
+- **Sending** follows [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md). The Zap is signed with the visitor's [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) extension, or with the account they [logged in](#showing-ones-name-without-an-extension) with. Without either, or if they choose to be anonymous, a throwaway key signs it. The form shows the name of an extension's account once they press a button for that, and doesn't ask the extension before. It is paid with a QR code, a copied invoice or a wallet app, or, if the browser has [WebLN](https://www.webln.guide/), with a button for that. Such a wallet is only asked when the visitor presses the button, because it may have a budget for the site and pay without asking.
 - **Before sending,** the form says what everyone will be able to see.
 - **The new Zap appears in the list** when the recipient's wallet publishes the receipt to one of the relays.
 - **Profiles** are shown as soon as one relay answers and replaced whenever a newer version arrives. The relays that a person writes to ([NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)) are asked as well. A Zap goes to the Lightning address in the newest profile found.
@@ -115,6 +115,18 @@ The list keeps the height of two cards free while it loads, and shows the first 
 - **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
 - **A post that isn't found** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there. So that only helps to find the post, on the relays its author writes to.
 - **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
+
+### Showing one's name without an extension
+
+Nobody has to log in to send a Zap. Visitors without an extension, as on most phones, are anonymous unless they press "Log in to show my name" in the form. They can log in with [Nosskey](https://nosskey.app/) or a remote signer ([NIP-46](https://github.com/nostr-protocol/nips/blob/master/46.md)), but not by typing a secret key. This needs no change to your page.
+
+- **Nothing is loaded for it before that press.** The screens are those of [keytten](https://www.npmjs.com/package/keytten), about 155 KB compressed, in a file of its own.
+- **The login is for one site.** The browser keeps it in the storage of your site, also the connection to a signer app, which is asked for permission to sign Zap requests and nothing else. Scripts on your site can read what is kept there.
+- **On the next visit** the form shows the name again without loading or asking anything. The file is loaded once that person sends a Zap or presses "Change", which is also where they log out.
+
+The file is `dist/login.js`. From jsDelivr and unpkg the widget loads the one of its own version. With npm, your bundler makes a separate file of it if it splits code, as Vite and webpack do. If you host `anyzap.js` yourself, put `login.js` next to it. Where it can't be loaded, everything else still works.
+
+If your site has a Content Security Policy, the login needs `script-src` for where that file is, `frame-src https://nosskey.app` for Nosskey and `connect-src wss:` for signer apps.
 
 ### Who receives the Zaps
 
@@ -135,7 +147,7 @@ Zap receipts live on relays, and the recipient's wallet publishes them where the
 
 ### What visitors' browsers connect to
 
-The relays above, the relays that the people shown write to (for their profiles), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` that shows Zaps does this when it comes into view, everything else when it is pressed.
+The relays above, the relays that the people shown write to (for their profiles), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` that shows Zaps does this when it comes into view, everything else when it is pressed. A visitor who logs in also connects to where the script came from, and to nosskey.app or the relays of their signer app.
 
 ### Links from the setup page
 
@@ -165,7 +177,7 @@ npx playwright install chromium
 npm run test:e2e   # in a browser, with relays and a wallet inside the test
 ```
 
-`npm run build` also writes `assets/site.js`, the script of the setup page, and `assets/login.js`, its optional login ([keytten](https://www.npmjs.com/package/keytten)). People can log in with an extension, Nosskey or a signer app, but not by typing a secret key. GitHub Pages serves them from the repository, so commit them when they change. A test checks that. The npm package has no login in it.
+`npm run build` also writes `assets/site.js`, the script of the setup page, and `assets/login.js`, the same file as `dist/login.js`. GitHub Pages serves them from the repository, so commit them when they change. A test checks that.
 
 ## Credits
 

@@ -2,7 +2,7 @@
 import "../index.ts";
 import { h } from "../dom.ts";
 import { pickLanguage, type Language } from "../text.ts";
-import { Login } from "./login.ts";
+import { LoginButton } from "./login.ts";
 import { SetupPage } from "./setup.ts";
 import { sharePage, type SharePage } from "./share.ts";
 import { siteText } from "./text.ts";
@@ -13,7 +13,7 @@ const home = new URL(isShare ? "../" : "./", document.location.href.replace(/[?#
 const REPOSITORY = "https://github.com/Lokuyow/anyzap";
 
 const language = pickLanguage(undefined);
-const login = new Login(language);
+const login = new LoginButton(language);
 let shared: SharePage | undefined;
 let setup: SetupPage | undefined;
 

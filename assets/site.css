@@ -10,15 +10,6 @@
   accent-color: var(--ink);
 
   /* The screens of the login */
-  --keytten-accent: var(--ink);
-  --keytten-on-accent: #fff;
-  --keytten-accent-text: var(--ink);
-  --keytten-surface: #fff;
-  --keytten-surface-raised: var(--field);
-  --keytten-text: var(--ink);
-  --keytten-text-soft: var(--soft);
-  --keytten-line: var(--line);
-  --keytten-danger: var(--bad);
   --keytten-radius: 8px;
 }
 

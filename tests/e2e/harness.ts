@@ -5,7 +5,7 @@ import { chromium, type Browser, type Page, type WebSocketRoute } from "playwrig
 import type { NostrEvent } from "../../src/types.ts";
 import { fakeInvoice, receiptFor, type Person } from "../fixtures.ts";
 
-const script = fileURLToPath(new URL("../../dist/anyzap.js", import.meta.url));
+const built = (name: string) => fileURLToPath(new URL(`../../dist/${name}`, import.meta.url));
 
 export const launch = (): Promise<Browser> =>
   // CHROMIUM_PATH is for machines where "npx playwright install chromium" isn't possible.
@@ -93,7 +93,8 @@ export class World {
       const path = new URL(route.request().url()).pathname.replace("/anyzap/", "").replace(/(^|\/)$/, "$1index.html");
       return route.fulfill({ path: fileURLToPath(new URL(`../../${path}`, import.meta.url)) });
     });
-    await page.route("https://site.test/widget.js", (route) => route.fulfill({ path: script }));
+    await page.route("https://site.test/widget.js", (route) => route.fulfill({ path: built("anyzap.js") }));
+    await page.route("https://site.test/login.js", (route) => route.fulfill({ path: built("login.js") }));
     await page.route(/^https:\/\/[a-z]+\.wallet\.test\//, (route) => {
       const url = new URL(route.request().url());
       const json = (value: unknown) =>
