@@ -57,6 +57,21 @@ export const EXTENSION_CHECK_MS = 300;
 /** A page that was out of sight for longer than this opens its connections anew. */
 export const RECONNECT_AFTER_MS = 3000;
 
+/** How long an unused relay connection stays open before it is closed. */
+export const IDLE_DISCONNECT_MS = 5000;
+
+/** How long a fast profile lookup waits for slower relays once every requested profile has arrived. */
+export const PROFILE_SETTLE_MS = 300;
+
+/** How long a cached list of Zaps is shown without asking the relays again. */
+export const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** How long a stale cached list of Zaps can still be shown while newer ones load. */
+export const FEED_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** How long cached profiles, relay lists, references and wallet providers are kept. */
+export const PROFILE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 /** The comment travels in a URL, and some servers refuse long ones. */
 export const MAX_COMMENT_LENGTH = 300;
 

@@ -1,5 +1,5 @@
 import { h } from "../dom.ts";
-import type { ZapFeed } from "../feed.ts";
+import type { PageResult, ZapFeed } from "../feed.ts";
 import { explain } from "../text.ts";
 import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
@@ -7,6 +7,7 @@ import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
 export interface ListViewOptions extends CardContext {
   feed: ZapFeed;
+  onPageLoaded?(result: PageResult): void;
 }
 
 /** The scrolling list of received Zaps in the dialog. */
@@ -39,8 +40,13 @@ export class ListView {
   }
 
   /** Loads the newest Zaps, then older ones as the person scrolls. */
-  start(): void {
-    void this.#loadMore();
+  start(seed?: { seeded: boolean; isDone: boolean }): void {
+    if (!seed?.seeded) {
+      void this.#loadMore();
+      return;
+    }
+    if (seed.isDone) this.#showEnd(this.#cards.length === 0 ? "empty" : "nothing");
+    else this.#observer.observe(this.#end);
   }
 
   /** Goes on, even if the end was reached, because the feed has more relays to read. */
@@ -95,6 +101,7 @@ export class ListView {
     this.#isLoading = false;
     if (this.#options.signal.aborted) return;
     if (this.#hasMoreRelays) return this.#loadMore();
+    if (result === "more" || result === "end") this.#options.onPageLoaded?.(result);
 
     if (result === "more") {
       // Observing again reports at once if the end of the list is still in view.

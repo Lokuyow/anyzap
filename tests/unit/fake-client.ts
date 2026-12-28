@@ -11,19 +11,31 @@ export interface FakeRelay {
 export function fakeClient(relays: Record<string, FakeRelay>) {
   const requests: Array<{ relay: string; filter: Filter }> = [];
   const client: RelayClient = {
-    async collect(urls, filter, onEvent) {
-      const answers = urls.map(async (url) => {
-        requests.push({ relay: url, filter });
-        const relay = relays[url];
-        if (!relay) return false;
-        await new Promise((resolve) => setTimeout(resolve, relay.delayMs ?? 0));
-        relay.events
-          .filter((event) => matchFilter(filter as ToolsFilter, event))
-          .sort((a, b) => b.created_at - a.created_at)
-          .slice(0, filter.limit)
-          .forEach(onEvent);
-        return true;
-      });
+    async collect(urls, filter, onEvent, options) {
+      if (options?.signal?.aborted) return false;
+      const answers = urls.map(
+        (url) =>
+          new Promise<boolean>((resolve) => {
+            requests.push({ relay: url, filter });
+            const relay = relays[url];
+            if (!relay) return resolve(false);
+            const onAbort = () => {
+              clearTimeout(timer);
+              resolve(true);
+            };
+            const timer = setTimeout(() => {
+              options?.signal?.removeEventListener("abort", onAbort);
+              if (options?.signal?.aborted) return resolve(true);
+              relay.events
+                .filter((event) => matchFilter(filter as ToolsFilter, event))
+                .sort((a, b) => b.created_at - a.created_at)
+                .slice(0, filter.limit)
+                .forEach(onEvent);
+              resolve(true);
+            }, relay.delayMs ?? 0);
+            options?.signal?.addEventListener("abort", onAbort, { once: true });
+          }),
+      );
       return (await Promise.all(answers)).some(Boolean);
     },
     subscribe: () => () => {},

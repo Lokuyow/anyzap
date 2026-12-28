@@ -60,9 +60,13 @@ export class World {
   documentDelayMs = 0;
   /** The Zap requests that the wallet got, with the invoice it made for each. */
   readonly orders: Array<{ host: string; request: NostrEvent; invoice: string }> = [];
+  /** Number of LNURL-pay metadata fetches received by the test wallets. */
+  lnurlRequests = 0;
   /** What the relays were asked, and how often each was connected to. */
   readonly asked: Array<{ relay: string; filters: Filter[] }> = [];
   readonly connections: Record<string, number> = {};
+  /** Currently open WebSocket connections to test relays. */
+  openSockets = 0;
   /** Gets the events that pages publish. */
   onPublish: (relay: string, event: NostrEvent) => void = () => {};
   readonly #open = new Set<{ url: string; id: string; filters: Filter[]; socket: WebSocketRoute }>();
@@ -100,6 +104,7 @@ export class World {
       const json = (value: unknown) =>
         route.fulfill({ json: value, headers: { "access-control-allow-origin": "*" } });
       if (url.pathname.startsWith("/.well-known/lnurlp/")) {
+        this.lnurlRequests++;
         return json({
           tag: "payRequest",
           callback: `https://${url.host}/callback`,
@@ -170,6 +175,14 @@ export class World {
       void socket.close();
       return;
     }
+    this.openSockets++;
+    let closed = false;
+    socket.onClose(() => {
+      if (closed) return;
+      closed = true;
+      this.openSockets--;
+      for (const entry of this.#open) if (entry.socket === socket) this.#open.delete(entry);
+    });
     socket.onMessage((message) => {
       const [type, id, ...filters] = JSON.parse(String(message)) as [string, string, ...Filter[]];
       if (type === "EVENT") {

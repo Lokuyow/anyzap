@@ -1,4 +1,5 @@
-import { PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
+import type { PersistentCache } from "./cache.ts";
+import { PROFILE_CACHE_TTL_MS, PROFILE_RELAYS, PROFILE_SETTLE_MS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
 import { shortenEnd } from "./text.ts";
 import type { NostrEvent } from "./types.ts";
@@ -9,6 +10,14 @@ export interface Profile {
   nip05?: string;
   lud16?: string;
   lud06?: string;
+}
+
+export interface ProfileLoadOptions {
+  force?: boolean;
+  /** Skip write-relay follow-ups when kind 0 is found, and stop waiting for slow relays shortly after. */
+  fast?: boolean;
+  /** Ask the passed relays first, and only fall back to PROFILE_RELAYS for missing or thorough authors. */
+  preferRelays?: boolean;
 }
 
 type Listener<T> = (value: T) => void;
@@ -85,9 +94,19 @@ export async function findRelayList(
 }
 
 interface Batch {
+  key: string;
   pubkeys: Set<string>;
+  thorough: Set<string>;
   relays: Set<string>;
+  preferRelays: boolean;
+  started: boolean;
   settled: Promise<void>;
+}
+
+interface InFlight {
+  promise: Promise<void>;
+  batch: Batch;
+  thorough: boolean;
 }
 
 /** Calls every listener of a key, and tells when nobody listens any more. */
@@ -117,19 +136,24 @@ class Listeners<T> {
  */
 export class ProfileStore {
   readonly #client: RelayClient;
+  readonly #cache: PersistentCache | undefined;
   readonly #newest = new Map<string, { event: NostrEvent; profile: Profile }>();
   readonly #lists = new Map<string, NostrEvent>();
+  readonly #hydrated = new Set<string>();
   readonly #profileListeners = new Listeners<Profile>();
   readonly #listListeners = new Listeners<NostrEvent>();
-  readonly #loading = new Map<string, Promise<void>>();
+  readonly #loading = new Map<string, InFlight>();
   readonly #loadedAt = new Map<string, number>();
-  #batch: Batch | undefined;
+  readonly #thoroughLoadedAt = new Map<string, number>();
+  readonly #batches = new Map<string, Batch>();
 
-  constructor(client: RelayClient) {
+  constructor(client: RelayClient, cache?: PersistentCache) {
     this.#client = client;
+    this.#cache = cache;
   }
 
   get(pubkey: string): Profile | undefined {
+    this.#hydrate(pubkey);
     return this.#newest.get(pubkey)?.profile;
   }
 
@@ -143,6 +167,7 @@ export class ProfileStore {
 
   /** Does the same for the relay list, which `load` looks up along with the profile. */
   watchRelayList(pubkey: string, listener: Listener<NostrEvent>): () => void {
+    this.#hydrate(pubkey);
     const unwatch = this.#listListeners.add(pubkey, listener);
     const known = this.#lists.get(pubkey);
     if (known) listener(known);
@@ -152,44 +177,142 @@ export class ProfileStore {
   /**
    * Looks the profile up. Resolves once every relay asked has answered or timed out, so
    * `get` then returns the newest version that any of them holds. `relays` are asked next to
-   * the usual ones for profiles.
+   * the usual ones for profiles (or first when `preferRelays` is set).
    */
-  load(pubkey: string, relays: string[] = [], { force = false } = {}): Promise<void> {
-    const loading = this.#loading.get(pubkey);
-    if (loading) return loading;
-    if (!force && Date.now() - (this.#loadedAt.get(pubkey) ?? -Infinity) < FRESH_MS) return Promise.resolve();
+  load(pubkey: string, relays: string[] = [], options: ProfileLoadOptions = {}): Promise<void> {
+    const { force = false, fast = false, preferRelays = false } = options;
+    this.#hydrate(pubkey);
 
-    const batch = (this.#batch ??= this.#startBatch());
+    const loading = this.#loading.get(pubkey);
+    if (loading) {
+      if (!force && (fast || loading.thorough)) return loading.promise;
+      if (!force && !loading.batch.started) {
+        loading.batch.thorough.add(pubkey);
+        loading.thorough = true;
+        for (const relay of relays) loading.batch.relays.add(relay);
+        return loading.promise;
+      }
+      return loading.promise.catch(() => {}).then(() => this.load(pubkey, relays, options));
+    }
+
+    if (!force) {
+      const hasData = this.#newest.has(pubkey) || this.#lists.has(pubkey);
+      const ttl = this.#cache && hasData ? PROFILE_CACHE_TTL_MS : FRESH_MS;
+      const checkedAt = fast
+        ? Math.max(this.#loadedAt.get(pubkey) ?? -Infinity, this.#thoroughLoadedAt.get(pubkey) ?? -Infinity)
+        : (this.#thoroughLoadedAt.get(pubkey) ?? -Infinity);
+      if (Date.now() - checkedAt < ttl) return Promise.resolve();
+    }
+
+    const usePreferred = preferRelays && relays.length > 0;
+    const preferKey = usePreferred ? cleanRelays(relays).sort().join(",") : "";
+    const batch = this.#getBatch(preferKey, usePreferred);
     batch.pubkeys.add(pubkey);
+    if (!fast) batch.thorough.add(pubkey);
     for (const relay of relays) batch.relays.add(relay);
 
     const settled = batch.settled.finally(() => {
-      this.#loading.delete(pubkey);
-      this.#loadedAt.set(pubkey, Date.now());
+      if (this.#loading.get(pubkey)?.batch === batch) this.#loading.delete(pubkey);
+      const now = Date.now();
+      this.#loadedAt.set(pubkey, now);
+      if (batch.thorough.has(pubkey)) this.#thoroughLoadedAt.set(pubkey, now);
     });
-    this.#loading.set(pubkey, settled);
+    this.#loading.set(pubkey, { promise: settled, batch, thorough: batch.thorough.has(pubkey) });
     return settled;
   }
 
-  #startBatch(): Batch {
-    const batch: Batch = { pubkeys: new Set(), relays: new Set(), settled: Promise.resolve() };
+  #hydrate(pubkey: string): void {
+    if (this.#hydrated.has(pubkey)) return;
+    this.#hydrated.add(pubkey);
+    const entry = this.#cache?.getProfile(pubkey);
+    if (!entry || Date.now() - entry.cachedAt >= PROFILE_CACHE_TTL_MS) return;
+
+    if (entry.profile) {
+      const synthetic: NostrEvent = {
+        id: entry.profile.id,
+        pubkey,
+        created_at: entry.profile.createdAt,
+        kind: 0,
+        tags: [],
+        content: "",
+        sig: "",
+      };
+      if (supersedes(synthetic, this.#newest.get(pubkey)?.event)) {
+        this.#newest.set(pubkey, { event: synthetic, profile: entry.profile.value });
+      }
+    }
+    if (entry.list) {
+      const synthetic: NostrEvent = {
+        id: entry.list.id,
+        pubkey,
+        created_at: entry.list.createdAt,
+        kind: 10002,
+        tags: entry.list.tags,
+        content: "",
+        sig: "",
+      };
+      if (supersedes(synthetic, this.#lists.get(pubkey))) {
+        this.#lists.set(pubkey, synthetic);
+      }
+    }
+    this.#loadedAt.set(pubkey, entry.cachedAt);
+    if (entry.thorough) this.#thoroughLoadedAt.set(pubkey, entry.cachedAt);
+  }
+
+  #getBatch(key: string, preferRelays: boolean): Batch {
+    const existing = this.#batches.get(key);
+    if (existing) return existing;
+    const batch: Batch = {
+      key,
+      pubkeys: new Set(),
+      thorough: new Set(),
+      relays: new Set(),
+      preferRelays,
+      started: false,
+      settled: Promise.resolve(),
+    };
     batch.settled = new Promise<void>((resolve) => setTimeout(resolve, BATCH_DELAY_MS)).then(() => {
-      this.#batch = undefined;
-      return this.#query([...batch.pubkeys], cleanRelays([...PROFILE_RELAYS, ...batch.relays]));
+      batch.started = true;
+      if (this.#batches.get(key) === batch) this.#batches.delete(key);
+      return this.#query([...batch.pubkeys], new Set(batch.thorough), [...batch.relays], batch.preferRelays);
     });
+    this.#batches.set(key, batch);
     return batch;
   }
 
-  async #query(authors: string[], relays: string[]): Promise<void> {
+  async #query(
+    authors: string[],
+    thoroughAuthors: Set<string>,
+    extraRelaysInput: string[],
+    preferRelays: boolean,
+  ): Promise<void> {
     const asked = new Set<string>(); // "relay pubkey"
     const extraRelays = new Set<string>();
     const followUps: Promise<unknown>[] = [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let targetAuthors = authors;
+    let relays = cleanRelays([...PROFILE_RELAYS, ...extraRelaysInput]);
 
+    if (preferRelays && extraRelaysInput.length > 0) {
+      const preferred = cleanRelays(extraRelaysInput);
+      const hasThorough = authors.some((author) => thoroughAuthors.has(author));
+      await this.#collectWithSettle(preferred, authors, !hasThorough, () => {});
+      for (const relay of preferred) {
+        for (const author of authors) asked.add(`${relay} ${author}`);
+      }
+      targetAuthors = authors.filter((author) => !this.#newest.has(author) || thoroughAuthors.has(author));
+      if (targetAuthors.length === 0) {
+        this.#persist(authors, thoroughAuthors);
+        return;
+      }
+      relays = cleanRelays(PROFILE_RELAYS.filter((relay) => !preferred.includes(relay)));
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const askWriteRelays = () => {
       timer = undefined;
       const authorsByRelay = new Map<string, string[]>();
-      for (const author of authors) {
+      for (const author of targetAuthors) {
+        if (!thoroughAuthors.has(author) && this.#newest.has(author)) continue;
         const list = this.#lists.get(author);
         for (const relay of list ? writeRelays(list) : []) {
           if (relays.includes(relay) || asked.has(`${relay} ${author}`)) continue;
@@ -210,20 +333,65 @@ export class ProfileStore {
       }
     };
 
-    await this.#client.collect(
-      relays,
-      { kinds: [0, 10002], authors },
-      (event) => {
-        this.#offer(event);
-        // Don't wait for the slowest relay before asking the write relays.
-        if (event.kind === 10002) timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
-      },
-      { timeoutMs: RELAY_TIMEOUT_MS },
-    );
+    const hasThorough = targetAuthors.some((author) => thoroughAuthors.has(author));
+    await this.#collectWithSettle(relays, targetAuthors, !hasThorough, (event) => {
+      // Don't wait for the slowest relay before asking the write relays.
+      if (event.kind === 10002) {
+        const needsWrite = thoroughAuthors.has(event.pubkey) || !this.#newest.has(event.pubkey);
+        if (needsWrite) timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
+      }
+    });
 
     clearTimeout(timer);
     askWriteRelays();
     await Promise.all(followUps);
+    this.#persist(authors, thoroughAuthors);
+  }
+
+  async #collectWithSettle(
+    relays: string[],
+    authors: string[],
+    canSettle: boolean,
+    onEvent: (event: NostrEvent) => void,
+  ): Promise<void> {
+    if (relays.length === 0 || authors.length === 0) return;
+    const abort = canSettle ? new AbortController() : undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const maybeSettle = () => {
+      if (!abort || settleTimer || !authors.every((author) => this.#newest.has(author))) return;
+      settleTimer = setTimeout(() => abort.abort(), PROFILE_SETTLE_MS);
+    };
+    try {
+      await this.#client.collect(
+        relays,
+        { kinds: [0, 10002], authors },
+        (event) => {
+          this.#offer(event);
+          onEvent(event);
+          maybeSettle();
+        },
+        { timeoutMs: RELAY_TIMEOUT_MS, signal: abort?.signal },
+      );
+    } finally {
+      clearTimeout(settleTimer);
+    }
+  }
+
+  #persist(authors: string[], thoroughAuthors: Set<string>): void {
+    if (!this.#cache) return;
+    const now = Date.now();
+    for (const author of authors) {
+      const profile = this.#newest.get(author);
+      const list = this.#lists.get(author);
+      if (!profile && !list) continue;
+      const freshPrevThorough = now - (this.#thoroughLoadedAt.get(author) ?? -Infinity) < PROFILE_CACHE_TTL_MS;
+      this.#cache.setProfile(author, {
+        ...(profile ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } } : {}),
+        ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
+        thorough: thoroughAuthors.has(author) || freshPrevThorough,
+        cachedAt: now,
+      });
+    }
   }
 
   #offer(event: NostrEvent): void {

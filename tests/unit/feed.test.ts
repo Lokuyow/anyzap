@@ -130,3 +130,49 @@ test("goes on with the other relays when some stop answering, but not when all d
   for (const { created_at } of usual!.events) assert.ok(seen.includes(created_at), String(created_at));
   assert.equal(new Set(seen).size, seen.length);
 });
+
+test("seeds a done feed without querying relays and catches up uncovered relays", async () => {
+  const events = [zapAt(300), zapAt(200), zapAt(100)];
+  const first = fakeClient({ "wss://a.test": { events } });
+  const initial: import("../../src/zap.ts").ZapReceipt[] = [];
+  const feed1 = new ZapFeed(first.client, target, ["wss://a.test"], (r) => initial.push(r));
+  assert.equal(await feed1.loadMore(), "end");
+  const snap = feed1.snapshot()!;
+  assert.equal(snap.isDone, true);
+  assert.equal(snap.receipts.length, 3);
+  assert.deepEqual(snap.relays, ["wss://a.test"]);
+
+  const extra = zapAt(250);
+  const second = fakeClient({ "wss://a.test": { events }, "wss://b.test": { events: [extra] } });
+  const seen: string[] = [];
+  const feed2 = new ZapFeed(second.client, target, ["wss://a.test"], (r) => seen.push(r.id), { ...snap, cachedAt: Date.now() });
+  assert.equal(await feed2.loadMore(), "end");
+  assert.equal(second.requests.length, 0);
+
+  // Adding a relay that was not in seed fetches from it.
+  assert.equal(feed2.addRelays(["wss://b.test"]), true);
+  assert.equal(await feed2.loadMore(), "end");
+  assert.deepEqual(seen, [extra.id]);
+});
+
+test("snapshot trims beyond PAGE_SIZE and continues without gaps from a seed", async () => {
+  const all = Array.from({ length: PAGE_SIZE * 2 + 3 }, (_, index) => zapAt(2000 - index * 10));
+  const { client, requests } = fakeClient({ "wss://a.test": { events: all } });
+  const seen1: string[] = [];
+  const feed1 = new ZapFeed(client, target, ["wss://a.test"], (r) => seen1.push(r.id));
+  assert.equal(await feed1.loadMore(), "more");
+  assert.equal(await feed1.loadMore(), "more");
+  const snap = feed1.snapshot()!;
+  assert.equal(snap.receipts.length, PAGE_SIZE);
+  assert.equal(snap.isDone, false);
+  assert.equal(snap.until, all[PAGE_SIZE - 1]!.created_at);
+
+  requests.length = 0;
+  const rest: string[] = [];
+  const feed2 = new ZapFeed(client, target, ["wss://a.test"], (r) => rest.push(r.id), { ...snap, cachedAt: Date.now() });
+  while ((await feed2.loadMore()) === "more");
+  const combined = [...snap.receipts.map((r) => r.id), ...rest];
+  assert.equal(new Set(combined).size, all.length);
+  assert.deepEqual([...combined].sort(), all.map(({ id }) => id).sort());
+  assert.equal(requests[0]!.filter.until, snap.until);
+});

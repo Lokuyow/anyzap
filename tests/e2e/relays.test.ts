@@ -207,3 +207,118 @@ test("many elements for one person share the look-up and the connections", async
   const lookups = w.asked.filter(({ relay, filters }) => relay === PROFILES && filters[0]!.kinds?.includes(10002));
   assert.equal(lookups.filter(({ filters }) => filters[0]!.authors!.includes(alice.pubkey)).length, 1);
 });
+
+test("reload renders cached cards, sender name and post reference with zero relay or LNURL requests", async () => {
+  const w = world([LIST], {
+    [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60, extraTags: [["e", post.id]] })] },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.locator("any-zap .card").getByText("Only on the relay that Alice writes to").waitFor();
+  await page.waitForTimeout(300);
+
+  w.asked.length = 0;
+  w.lnurlRequests = 0;
+  await page.reload();
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.locator("any-zap .card").getByText("Only on the relay that Alice writes to").waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(w.asked.length, 0);
+  assert.equal(w.lnurlRequests, 0);
+});
+
+test("does not connect to a sender's write relay when PROFILE_RELAYS already have their profile", async () => {
+  const bobOut = "wss://bob-out.test";
+  const w = world([LIST], {
+    [DEFAULT]: { events: [zap(6_000)] },
+    [bobOut]: { events: [profileEvent(bob, { name: "Bob Out" }, 2000)] },
+  });
+  w.relays[PROFILES]!.events.push(sign(bob, { kind: 10002, tags: [["r", bobOut, "write"]] }));
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(w.connections[bobOut], undefined);
+});
+
+test("relays attribute avoids PROFILE_RELAYS when Zap and profiles are present on those relays", async () => {
+  const own = "wss://own.test";
+  const w = new World(wallet, {
+    [own]: {
+      events: [
+        zap(6_000),
+        profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}" relays="${own}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.waitForTimeout(300);
+  for (const relay of PROFILE_RELAYS) assert.equal(w.connections[relay], undefined, relay);
+});
+
+test("opening the dialog after the widget loaded reuses the cached list without a limit: 20 query", async () => {
+  const w = world([LIST], {
+    [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.waitForTimeout(300);
+
+  w.asked.length = 0;
+  await page.locator("any-zap").evaluate((node) => (node as any).open("list"));
+  await page.locator(".dialog-list .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(300);
+  const pageQueries = w.asked.filter(({ filters }) => filters.some((filter) => filter.limit === 20));
+  assert.equal(pageQueries.length, 0);
+});
+
+test("closes idle relay WebSockets after IDLE_DISCONNECT_MS", async () => {
+  const own = "wss://own.test";
+  const w = new World(wallet, {
+    [own]: {
+      events: [
+        zap(6_000),
+        profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}" relays="${own}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  assert.ok(w.openSockets > 0);
+  await page.waitForTimeout(6000);
+  assert.equal(w.openSockets, 0);
+});
+
+test("sending from a cached revisit still refreshes profile and LNURL and pays the new address", async () => {
+  const own = "wss://own.test";
+  const w = new World(wallet, {
+    [own]: {
+      events: [
+        zap(6_000),
+        profileEvent(alice, { name: "Alice", lud16: "alice@old.wallet.test" }, 1000),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+    [PROFILES]: { events: [] },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}" relays="${own}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.waitForTimeout(300);
+
+  // Alice changes her Lightning address after the widget cached the old one.
+  w.relays[own]!.events.push(profileEvent(alice, { name: "Alice", lud16: "alice@new.wallet.test" }, 2000));
+  await page.reload();
+  await page.locator("any-zap .card").getByText("Bob").waitFor();
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("alice@new.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
+});

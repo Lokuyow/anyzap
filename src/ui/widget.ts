@@ -1,7 +1,9 @@
 import { ATTRIBUTES, readOptions, TAG } from "../attributes.ts";
-import { DEFAULT_RELAYS, MAX_PAGES_AT_ONCE, SETTLE_MS } from "../config.ts";
+import { feedKey, type CachedFeed } from "../cache.ts";
+import { DEFAULT_RELAYS, FEED_CACHE_TTL_MS, FEED_STALE_TTL_MS, MAX_PAGES_AT_ONCE, SETTLE_MS } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
+import { getCachedProvider, payEndpoint } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
@@ -11,7 +13,7 @@ import { sharedStores } from "../shared.ts";
 import commonStyles from "../styles/common.css";
 import styles from "../styles/page.css";
 import boltStyles from "../styles/waiting-bolt.css";
-import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
+import { describeTarget, parseNpub, parseTarget, resolveTarget, type Target } from "../target.ts";
 import { explain, pickLanguage, textFor, type Language, type Text } from "../text.ts";
 import { themeOf, themeSensor } from "../theme.ts";
 import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
@@ -94,6 +96,13 @@ class Widget {
   readonly #ownRelays: string[];
   #references: ReferenceLoader | undefined;
   #feed: ZapFeed | undefined;
+  #feedKey: string | undefined;
+  #explicitRecipient: string | undefined;
+  #targetPromise: Promise<Target> | undefined;
+  #cachedSeed: CachedFeed | undefined;
+  #recipientStarted = false;
+  #hasCachedView = false;
+  #pendingDoneState: "more" | "end" | undefined;
   readonly #receipts: ZapReceipt[] = [];
   /** Undefined until it is known, and null if it can't be found out. */
   #payee: Payee | null | undefined;
@@ -166,10 +175,10 @@ class Widget {
   }
 
   #cardContext(): CardContext {
-    const { client, profiles } = sharedStores();
+    const { client, profiles, cache } = sharedStores();
     const { signal } = this.#abort;
     if (describeTarget(this.#options.target).type === "profile") {
-      this.#references = new ReferenceLoader(client, this.#relays, signal);
+      this.#references = new ReferenceLoader(client, this.#relays, signal, cache);
     }
     return {
       profiles,
@@ -198,22 +207,85 @@ class Widget {
   }
 
   #load(): void {
-    const { client, profiles } = sharedStores();
-    const { signal } = this.#abort;
+    const { profiles, cache } = sharedStores();
     const { target: input, to } = this.#options;
-    const recipient = to ? parseNpub(to) : undefined;
-    const target = resolveTarget(input, recipient);
+    const recipient = (this.#explicitRecipient = to ? parseNpub(to) : undefined);
+    const parsed = tryParseTarget(input, recipient);
+    this.#targetPromise = resolveTarget(input, recipient);
+    this.#feedKey = parsed ? feedKey(parsed.receiptFilter, this.#ownRelays, recipient) : undefined;
+    const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS) : undefined;
 
-    const feed = (this.#feed = new ZapFeed(client, target, this.#relays, (receipt) => this.#add(receipt)));
-    signal.addEventListener("abort", () => feed.close());
+    if (cached) {
+      this.#receipts.push(...cached.receipts);
+      this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
+      const cachedRecipient =
+        recipient ?? cached.recipient ?? (parsed && parsed.type !== "event" ? parsed.pubkey : undefined);
+      const cachedProfile = cachedRecipient ? profiles.get(cachedRecipient) : undefined;
+      const endpoint = cachedProfile ? payEndpoint(cachedProfile) : undefined;
+      const provider = endpoint ? getCachedProvider(endpoint, cache) : undefined;
+      const cachedPayee =
+        cachedRecipient && provider ? { pubkey: cachedRecipient, signer: provider.nostrPubkey } : undefined;
+      const isFresh = Date.now() - cached.cachedAt < FEED_CACHE_TTL_MS;
 
+      if (isFresh) {
+        this.#cachedSeed = cached;
+        if (cachedPayee) {
+          this.#payee = cachedPayee;
+          this.#onPayee();
+          this.#state = cached.isDone ? "end" : "more";
+          this.#hasSettled = true;
+          this.#render();
+          return;
+        }
+        this.#pendingDoneState = cached.isDone ? "end" : "more";
+        this.#startRecipient();
+        return;
+      }
+
+      if (cachedPayee) {
+        this.#payee = cachedPayee;
+        this.#onPayee();
+        this.#hasSettled = true;
+        this.#hasCachedView = true;
+        this.#render();
+      }
+    }
+
+    this.#startFeed();
+    this.#startRecipient();
+    void this.#fill();
+  }
+
+  #startFeed(seed?: CachedFeed): ZapFeed {
+    if (this.#feed) return this.#feed;
+    const { client } = sharedStores();
+    const feed = (this.#feed = new ZapFeed(
+      client,
+      this.#targetPromise!,
+      this.#relays,
+      (receipt) => this.#add(receipt),
+      seed,
+    ));
+    this.#abort.signal.addEventListener("abort", () => feed.close());
+    return feed;
+  }
+
+  #startRecipient(): void {
+    if (this.#recipientStarted) return;
+    this.#recipientStarted = true;
+    const { client, profiles, cache } = sharedStores();
+    const { signal } = this.#abort;
+    const preferOwn = this.#ownRelays.length > 0;
     new Recipient({
       client,
       profiles,
-      target,
-      pubkey: recipient,
+      cache,
+      target: this.#targetPromise!,
+      pubkey: this.#explicitRecipient,
       relays: this.#ownRelays,
       force: false,
+      fast: preferOwn,
+      preferRelays: preferOwn,
       signal,
       listener: {
         onProvider: (provider, pubkey) => {
@@ -222,7 +294,7 @@ class Widget {
         onRelayList: (list) => {
           if (this.#ownRelays.length > 0) return;
           this.#references?.addRelays(writeRelays(list));
-          if (!feed.addRelays(readRelays(list))) return;
+          if (!this.#feed || !this.#feed.addRelays(readRelays(list))) return;
           if (this.#state === "loading") this.#hasMoreRelays = true;
           else void this.#fill();
         },
@@ -230,20 +302,37 @@ class Widget {
         onError: () => this.#setPayee(null),
       },
     });
-    void this.#fill();
   }
 
   #setPayee(payee: Payee | null): void {
     this.#payee = payee;
     this.#onPayee();
+    if (this.#pendingDoneState !== undefined) {
+      this.#state = this.#pendingDoneState;
+      this.#pendingDoneState = undefined;
+      this.#hasSettled = true;
+    }
+    if (payee) this.#saveFeed();
     this.#render();
+  }
+
+  #saveFeed(): void {
+    if (!this.#feedKey || !this.#feed || (this.#state !== "more" && this.#state !== "end")) return;
+    const snap = this.#feed.snapshot();
+    if (!snap) return;
+    sharedStores().cache.setFeed(this.#feedKey, {
+      ...snap,
+      recipient: this.#payee?.pubkey ?? this.#explicitRecipient,
+    });
   }
 
   /** Loads pages until there is more to show than there is room for, but not endlessly. */
   async #fill(): Promise<void> {
-    const feed = this.#feed;
+    const feed = this.#feed ?? this.#startFeed(this.#cachedSeed);
+    this.#cachedSeed = undefined;
+    this.#pendingDoneState = undefined;
+    this.#startRecipient();
     const { signal } = this.#abort;
-    if (!feed) return;
     this.#state = "loading";
     this.#render();
     let state: Received["state"] = "more";
@@ -259,8 +348,13 @@ class Widget {
       if (this.#hasMoreRelays) continue;
       if (state !== "more" || !this.#payee) break;
     }
-    this.#state = state === "end" && this.#hasMoreRelays ? "more" : state;
+    const nextState = state === "end" && this.#hasMoreRelays ? "more" : state;
+    this.#state =
+      nextState === "unreachable" && this.#hasCachedView && this.#receipts.length > 0 && this.#payee
+        ? "more"
+        : nextState;
     this.#hasSettled = true;
+    this.#saveFeed();
     this.#render();
   }
 
@@ -268,6 +362,7 @@ class Widget {
     if (this.#abort.signal.aborted || this.#receipts.some(({ id }) => id === receipt.id)) return;
     this.#receipts.push(receipt);
     this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
+    if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
     this.#render();
   }
 
@@ -298,5 +393,14 @@ class Widget {
       state: this.#state,
       failure: this.#failure,
     });
+  }
+}
+
+function tryParseTarget(input: string, recipient?: string): Target | undefined {
+  if (/^wss?:/i.test(input.trim()) && !recipient) return undefined;
+  try {
+    return parseTarget(input, recipient);
+  } catch {
+    return undefined;
   }
 }

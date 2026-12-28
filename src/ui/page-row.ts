@@ -44,7 +44,7 @@ export class PageRow implements ReceivedView {
         setAvatar(picture, profile.picture);
       });
       signal.addEventListener("abort", unwatch);
-      void profiles.load(sender, relays);
+      void profiles.load(sender, relays, { fast: true, preferRelays: relays.length > 0 });
     }
     this.#chips.set(id, chip);
     return chip;

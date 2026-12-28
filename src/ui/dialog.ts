@@ -1,8 +1,15 @@
 import { npubEncode } from "nostr-tools/nip19";
 import { currentAccount, watchAccount } from "../account.ts";
-import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER_MS } from "../config.ts";
+import { feedKey } from "../cache.ts";
+import {
+  DEFAULT_RELAYS,
+  EXTENSION_CHECK_MS,
+  FEED_CACHE_TTL_MS,
+  PAYMENT_REFRESH_MS,
+  RECONNECT_AFTER_MS,
+} from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
-import { ZapFeed } from "../feed.ts";
+import { CLOCK_MARGIN_SECONDS, ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
 import { requestInvoice, ZapError } from "../lnurl.ts";
@@ -18,7 +25,7 @@ import boltStyles from "../styles/waiting-bolt.css";
 import { themeOf } from "../theme.ts";
 import { explain, pickLanguage, textFor, type Text } from "../text.ts";
 import type { NostrEvent } from "../types.ts";
-import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
+import { describeTarget, parseNpub, parseTarget, resolveTarget, type Target } from "../target.ts";
 import { buildZapRequest, signAnonymously, signAsSender, type ZapReceipt } from "../zap.ts";
 import { arrowLeft, bolt, cross } from "./icons.ts";
 import { InvoiceView } from "./invoice-view.ts";
@@ -50,6 +57,9 @@ export class ZapDialog implements ZapDialogHandle {
 
   readonly #text: Text;
   readonly #relays: string[];
+  readonly #feedKey: string | undefined;
+  readonly #explicitRecipient: string | undefined;
+  #recipientPubkey: string | undefined;
   /** Where the receipt of a new Zap is requested. */
   #receiptRelays: Promise<string[]>;
   readonly #feed: ZapFeed;
@@ -69,26 +79,35 @@ export class ZapDialog implements ZapDialogHandle {
   #loggingIn: AbortController | undefined;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
-    const { client, profiles } = sharedStores();
+    const { client, profiles, cache } = sharedStores();
     const { signal } = this.#abort;
     const language = pickLanguage(options.lang);
     const text = (this.#text = textFor(language));
     const theme = options.theme ?? themeOf(place);
     const login = sharedLogin();
     login.look = { language, theme };
-    const recipient = options.to ? parseNpub(options.to) : undefined;
+    const recipient = (this.#explicitRecipient = options.to ? parseNpub(options.to) : undefined);
     const about = describeTarget(options.target);
+    const parsed = tryParseTarget(options.target, recipient);
     const target = resolveTarget(options.target, recipient);
     const configured = cleanRelays(options.relays ?? []);
     this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
+    this.#feedKey = parsed ? feedKey(parsed.receiptFilter, configured, recipient) : undefined;
+    const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_CACHE_TTL_MS) : undefined;
     this.#receiptRelays = Promise.resolve(this.#relays);
     const amountColors = options.amountColors ?? true;
 
-    this.#feed = new ZapFeed(client, target, this.#relays, (receipt) => {
-      this.#onReceipt(receipt);
-      onReceipt?.(receipt);
-    });
-    const references = about.type === "profile" ? new ReferenceLoader(client, this.#relays, signal) : undefined;
+    this.#feed = new ZapFeed(
+      client,
+      target,
+      this.#relays,
+      (receipt) => {
+        this.#onReceipt(receipt);
+        onReceipt?.(receipt);
+      },
+      cached,
+    );
+    const references = about.type === "profile" ? new ReferenceLoader(client, this.#relays, signal, cache) : undefined;
     this.#list = new ListView({
       feed: this.#feed,
       profiles,
@@ -99,7 +118,11 @@ export class ZapDialog implements ZapDialogHandle {
       text,
       language,
       signal,
+      onPageLoaded: () => this.#saveFeed(),
     });
+    if (cached) {
+      for (const receipt of cached.receipts) this.#list.add(receipt);
+    }
     this.#send = new SendView({
       text,
       anonymous: options.anonymous ?? false,
@@ -121,17 +144,22 @@ export class ZapDialog implements ZapDialogHandle {
     this.#recipient = new Recipient({
       client,
       profiles,
+      cache,
       target,
       pubkey: recipient,
       relays: configured,
       force: true,
       signal,
       listener: {
-        onPubkey: (pubkey) => this.#send.setRecipient(npubEncode(pubkey)),
+        onPubkey: (pubkey) => {
+          this.#recipientPubkey = pubkey;
+          this.#send.setRecipient(npubEncode(pubkey));
+        },
         onProfile: (profile) => this.#send.setProfile(profile),
         onProvider: (provider, pubkey) => {
           this.#send.setProvider(provider);
           this.#list.setPayee(provider && { pubkey, signer: provider.nostrPubkey });
+          if (provider) this.#saveFeed();
         },
         onRelayList: (list, pubkey) => {
           // Relays that the page names are the only ones to use.
@@ -172,8 +200,10 @@ export class ZapDialog implements ZapDialogHandle {
     document.body.append(this.#host);
     this.#dialog.showModal();
     this.#focus();
-    this.#list.start();
-    this.#feed.listen();
+    const hasUncovered = cached !== undefined && this.#relays.some((relay) => !cached.relays.includes(relay));
+    const seeded = cached !== undefined && !hasUncovered && (cached.isDone || cached.receipts.length > 0);
+    this.#list.start(seeded ? { seeded: true, isDone: cached.isDone } : undefined);
+    this.#feed.listen(cached ? { since: Math.floor(cached.cachedAt / 1000) - CLOCK_MARGIN_SECONDS } : undefined);
   }
 
   close(): void {
@@ -266,6 +296,16 @@ export class ZapDialog implements ZapDialogHandle {
     this.#notice.textContent = message;
   }
 
+  #saveFeed(): void {
+    if (!this.#feedKey) return;
+    const snap = this.#feed.snapshot();
+    if (!snap) return;
+    sharedStores().cache.setFeed(this.#feedKey, {
+      ...snap,
+      recipient: this.#recipientPubkey ?? this.#explicitRecipient,
+    });
+  }
+
   /** Watches for the receipt of an invoice. Renews the subscription in case a relay drops it. */
   #expect(pending: typeof this.#pending): void {
     this.#pending = pending;
@@ -319,6 +359,7 @@ export class ZapDialog implements ZapDialogHandle {
   }
 
   #onReceipt(receipt: ZapReceipt): void {
+    if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
     this.#list.add(receipt);
     const pending = this.#pending;
     if (!pending || receipt.invoice !== pending.bolt11 || receipt.signer !== pending.providerKey) return;
@@ -351,4 +392,13 @@ export class ZapDialog implements ZapDialogHandle {
 
 function targetLink({ label, link }: About, text = label): HTMLAnchorElement {
   return h("a", { href: link, target: "_blank", rel: "noopener noreferrer", title: label }, text);
+}
+
+function tryParseTarget(input: string, recipient?: string): Target | undefined {
+  if (/^wss?:/i.test(input.trim()) && !recipient) return undefined;
+  try {
+    return parseTarget(input, recipient);
+  } catch {
+    return undefined;
+  }
 }

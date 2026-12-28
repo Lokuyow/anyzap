@@ -79,7 +79,7 @@ export class Login {
       colors: { background: "#fff", accent: "#0f0f0f", dark: { background: "#1a1b1e", accent: "#f1f1f2" } },
       getProfile: async (pubkey) => {
         const { profiles } = sharedStores();
-        await profiles.load(pubkey);
+        await profiles.load(pubkey, [], { fast: true });
         const { name, picture } = profiles.get(pubkey) ?? {};
         return { name, picture: httpUrl(picture) };
       },

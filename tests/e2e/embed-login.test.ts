@@ -150,7 +150,10 @@ test("knows who was logged in after a reload without loading or asking anything,
   await page.getByRole("button", { name: "ログアウト" }).click();
   await logIn(page).waitFor();
   assert.equal(await sender(page).innerText(), "匿名");
-  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+  assert.deepEqual(
+    await page.evaluate(() => Object.keys(localStorage).filter((key) => !key.startsWith("anyzap:v2:"))),
+    [],
+  );
   await page.reload();
   await openForm(page);
   assert.equal(await sender(page).innerText(), "匿名");

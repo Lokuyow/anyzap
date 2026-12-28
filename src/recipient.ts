@@ -1,3 +1,4 @@
+import type { PersistentCache } from "./cache.ts";
 import { ADDRESS_TIMEOUT_MS, ADMIN_TIMEOUT_MS, DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { findProvider, payEndpoint, ZapError, type ZapProvider } from "./lnurl.ts";
 import { findRelayList, supersedes, writeRelays, type Profile, type ProfileStore } from "./profiles.ts";
@@ -32,6 +33,7 @@ export interface RecipientListener {
 interface RecipientParams {
   client: RelayClient;
   profiles: ProfileStore;
+  cache?: PersistentCache;
   target: Promise<Target>;
   /** Who receives the Zap, if the page says so. */
   pubkey?: string;
@@ -39,6 +41,10 @@ interface RecipientParams {
   relays: string[];
   /** Look the profile up anew, even if that was done a moment ago. */
   force: boolean;
+  /** Use lighter profile lookup when only displaying receipts. */
+  fast?: boolean;
+  /** Ask `relays` before PROFILE_RELAYS when loading the profile. */
+  preferRelays?: boolean;
   listener: RecipientListener;
   signal: AbortSignal;
 }
@@ -146,7 +152,10 @@ export class Recipient {
       profiles.watchRelayList(pubkey, (list) => this.#listener.onRelayList?.(list, pubkey)),
     ];
     this.#unwatch = () => watches.forEach((unwatch) => unwatch());
-    await Promise.all([lookup, profiles.load(pubkey, profileRelays, { force })]);
+    await Promise.all([
+      lookup,
+      profiles.load(pubkey, profileRelays, { force, fast: this.#params.fast, preferRelays: this.#params.preferRelays }),
+    ]);
     if (!this.#profile) throw new ZapError("noProfile");
     if (!payEndpoint(this.#profile)) throw new ZapError("noAddress");
     return pubkey;
@@ -167,7 +176,7 @@ export class Recipient {
     this.#listener.onProvider(undefined, pubkey);
     if (!endpoint) return;
 
-    const provider = findProvider(endpoint);
+    const provider = findProvider(endpoint, { force: this.#params.force, cache: this.#params.cache });
     this.#provider = provider;
     provider.then(
       (value) => {

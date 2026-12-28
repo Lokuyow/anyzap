@@ -52,7 +52,7 @@ export class PersonCard {
     this.#abort?.abort();
     const abort = (this.#abort = new AbortController());
     const { signal } = abort;
-    const { client, profiles } = sharedStores();
+    const { client, profiles, cache } = sharedStores();
     const pubkey = npub ? parseNpub(npub) : undefined;
     let found: string | undefined;
     const show = (owner: string, profile?: Profile) => {
@@ -72,6 +72,7 @@ export class PersonCard {
     new Recipient({
       client,
       profiles,
+      cache,
       target: resolveTarget(id, pubkey),
       pubkey,
       relays,

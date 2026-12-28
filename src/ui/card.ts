@@ -129,7 +129,7 @@ export class ZapCard {
       });
     });
     signal.addEventListener("abort", unwatch);
-    void profiles.load(sender, relays).then(() => {
+    void profiles.load(sender, relays, { fast: true, preferRelays: relays.length > 0 }).then(() => {
       if (!profiles.get(sender)) showName(undefined);
     });
   }
