@@ -1,1 +1,3 @@
+# The build puts text files into the scripts as they are, so line endings of Windows would change them.
+* text=auto eol=lf
 assets/site.js linguist-generated -diff
