@@ -113,7 +113,8 @@ export class Login {
     });
     if (old) await keytten.restore();
     // As keytten.signEvent does it, but with the signal: once that is aborted, Nosskey isn't asked if
-    // it was still loading. A question that is on the screen already stays, and its answer is dropped.
+    // it was still loading, and a signer app can't show its question any more. A question of Nosskey
+    // that is on the screen already stays, and its answer is dropped.
     const signEvent: Account["signEvent"] = async (event, signal) => {
       // Another one may be taking this one's place, after a change of the language.
       const current = await this.#load();
