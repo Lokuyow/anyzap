@@ -57,7 +57,7 @@ const WOS_HOST = /(?:^|\.)(?:wallet|livingroom)ofsatoshi\.com$/i;
 const strictCallbacks = new Set<string>();
 
 export function needsStrictAddress(provider: Pick<ZapProvider, "callback" | "nostrPubkey">): boolean {
-  if (strictCallbacks.has(provider.callback) || provider.nostrPubkey === WOS_NOSTR_PUBKEY) return true;
+  if (strictCallbacks.has(provider.callback) || provider.nostrPubkey.toLowerCase() === WOS_NOSTR_PUBKEY) return true;
   try {
     return WOS_HOST.test(new URL(provider.callback).hostname);
   } catch {
@@ -165,7 +165,7 @@ export function invoiceDescriptionHash(invoice: string): string | undefined {
   const lower = invoice.toLowerCase();
   if (!lower.includes("1")) return undefined;
   const decoded = bech32.decodeUnsafe(lower as `${string}1${string}`, false);
-  if (!decoded) return undefined;
+  if (!decoded || !/^ln(?:bc|tb|bcrt)/.test(decoded.prefix)) return undefined;
   const { words } = decoded;
   const end = words.length - 104;
   for (let i = 7; i + 3 <= end; ) {
@@ -185,8 +185,12 @@ export function invoiceDescriptionHash(invoice: string): string | undefined {
 async function sha256Hex(text: string): Promise<string | undefined> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return undefined;
-  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return hex.encode(new Uint8Array(digest));
+  try {
+    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return hex.encode(new Uint8Array(digest));
+  } catch {
+    return undefined;
+  }
 }
 
 function readMsats(invoice: string): number | undefined {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { naddrEncode, noteEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { naddrEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { DEFAULT_WALLET, WALLETS } from "../../src/config.ts";
 import {
   canonicalRelay,
@@ -88,6 +88,9 @@ test("keeps what is zapped apart from who receives it", () => {
     "#a": [`0:${alice.pubkey}:`, `39735:${payee}:${npub}`],
   });
   assert.equal(parseTarget(npub, payee).strictAddress, `39735:${payee}:${npub}`);
+  const nprofile = nprofileEncode({ pubkey: alice.pubkey });
+  assert.equal(parseTarget(nprofile, payee).address, `0:${alice.pubkey}:`);
+  assert.equal(parseTarget(nprofile, payee).strictAddress, `39735:${payee}:${npub}`);
   for (const same of [parseTarget(npub), parseTarget(npub, alice.pubkey)]) {
     assert.equal(same.address, undefined);
     assert.equal(same.strictAddress, undefined);
@@ -159,6 +162,20 @@ test("reads the page or relay in the address of a receipt, and nothing else", ()
     label: `${npub.slice(0, 12)}...${npub.slice(-4)}`,
     link: `https://njump.me/${npub}`,
   });
+  for (const url of ["https://[::1]/post", "https://[2001:db8::1]:8443/a:b", "wss://[::1]:7777"]) {
+    const target = parseTarget(url, alice.pubkey);
+    assert.deepEqual(externalOf(target.strictAddress!), externalOf(target.address!), url);
+  }
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:https//example.com%3A8080\\bar`), {
+    label: "example.com:8080/bar",
+    link: "https://example.com:8080/bar",
+  });
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:https//example.com\\foo%3A80/bar`), {
+    label: "example.com/foo:80/bar",
+    link: "https://example.com/foo:80/bar",
+  });
+  assert.equal(externalOf(`39735:${alice.pubkey}:${npub.toUpperCase()}`), undefined);
+  assert.equal(externalOf(`39735:${alice.pubkey.toUpperCase()}:${npub}`), undefined);
   assert.equal(externalOf(`39735:${alice.pubkey}:npub1invalid`), undefined);
   for (const other of [`30023:${alice.pubkey}:https://example.com`, `39735:${alice.pubkey}:javascript:alert(1)`, npub]) {
     assert.equal(externalOf(other), undefined);

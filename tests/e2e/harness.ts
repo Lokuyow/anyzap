@@ -99,6 +99,8 @@ export class World {
     await page.route(/^https:\/\/(?:[a-z]+\.wallet\.test|walletofsatoshi\.com)\//, (route) => {
       const url = new URL(route.request().url());
       const isStrict = url.host === "strict.wallet.test" || url.host === "walletofsatoshi.com";
+      const isBroken = url.host === "broken.wallet.test";
+      const hasMetadata = isStrict || isBroken;
       const metadata = JSON.stringify([["text/plain", url.host]]);
       const json = (value: unknown) =>
         route.fulfill({ json: value, headers: { "access-control-allow-origin": "*" } });
@@ -111,16 +113,16 @@ export class World {
           commentAllowed: 100,
           allowsNostr: true,
           nostrPubkey: this.wallet.pubkey,
-          ...(isStrict && { metadata }),
+          ...(hasMetadata && { metadata }),
         });
       }
       const rawNostr = url.searchParams.get("nostr")!;
       const request = JSON.parse(rawNostr) as NostrEvent;
       const amount = Number(url.searchParams.get("amount"));
       const aTag = request.tags.find(([name]) => name === "a")?.[1];
-      const valid = !isStrict || aTag === undefined || /^3\d{4}:[0-9a-f]{64}:[^:]*$/.test(aTag);
+      const valid = !isBroken && (!isStrict || aTag === undefined || /^3\d{4}:[0-9a-f]{64}:[^:]*$/.test(aTag));
       const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-      const invoice = isStrict ? invoiceWithHash(amount, hash(valid ? rawNostr : metadata)) : fakeInvoice(amount);
+      const invoice = hasMetadata ? invoiceWithHash(amount, hash(valid ? rawNostr : metadata)) : fakeInvoice(amount);
       this.orders.push({ host: url.host, request, invoice });
       return json({ pr: invoice });
     });

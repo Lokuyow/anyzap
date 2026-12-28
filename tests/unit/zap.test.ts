@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { bech32, hex } from "@scure/base";
 import { beforeEach, test } from "node:test";
 import { neventEncode, naddrEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
 import { verifyEvent } from "nostr-tools/pure";
@@ -225,6 +226,29 @@ test("reads the description hash of a BOLT 11 invoice", () => {
   assert.equal(invoiceDescriptionHash(invoice.toUpperCase()), hash);
   assert.equal(invoiceDescriptionHash(fakeInvoice(21_000)), undefined);
   assert.equal(invoiceDescriptionHash("not-an-invoice"), undefined);
+
+  // Preceding tagged fields (a "p" tag and a wrong-length "h" tag) are skipped to reach the real "h" tag.
+  const hWords = bech32.toWords(hex.decode(hash));
+  const withPreceding = bech32.encode(
+    "lnbc210000p",
+    [
+      ...new Array<number>(7).fill(0),
+      1, 0, 2, 0, 0,
+      23, 0, 2, 0, 0,
+      23, (hWords.length >> 5) & 31, hWords.length & 31, ...hWords,
+      ...new Array<number>(104).fill(0),
+    ],
+    false,
+  );
+  assert.equal(invoiceDescriptionHash(withPreceding), hash);
+
+  const truncated = bech32.encode(
+    "lnbc210000p",
+    [...new Array<number>(7).fill(0), 23, 0, 10, 0, 0, ...new Array<number>(104).fill(0)],
+    false,
+  );
+  assert.equal(invoiceDescriptionHash(truncated), undefined);
+  assert.equal(invoiceDescriptionHash(encodeLnurl("https://example.com/.well-known/lnurlp/alice")), undefined);
 });
 
 test("rejects an invoice whose description hash matches the LNURL metadata", async () => {
@@ -244,13 +268,26 @@ test("rejects an invoice whose description hash matches the LNURL metadata", asy
 
   mockFetch({ pr: fakeInvoice(21_000) });
   assert.match(await requestInvoice(provider, request, 21_000), /^lnbc210000p1/);
+
+  const realDigest = globalThis.crypto.subtle.digest;
+  globalThis.crypto.subtle.digest = () => Promise.reject(new Error("blocked"));
+  try {
+    mockFetch({ ...lnurlAnswer, metadata });
+    const fallback = await fetchProvider(endpoint);
+    assert.equal(fallback.metadataHash, undefined);
+  } finally {
+    globalThis.crypto.subtle.digest = realDigest;
+  }
 });
 
 test("detects Wallet of Satoshi and remembers strict callbacks", () => {
   const wosPubkey = "be1d89794bf92de5dd64c1e60f6a2c70c140abac9932418fee30c5c637fe9479";
   assert.equal(needsStrictAddress({ callback: "https://other.test/cb", nostrPubkey: wosPubkey }), true);
+  assert.equal(needsStrictAddress({ callback: "https://other.test/cb", nostrPubkey: wosPubkey.toUpperCase() }), true);
   assert.equal(needsStrictAddress({ callback: "https://walletofsatoshi.com/cb", nostrPubkey: wallet.pubkey }), true);
   assert.equal(needsStrictAddress({ callback: "https://livingroomofsatoshi.com/cb", nostrPubkey: wallet.pubkey }), true);
+  assert.equal(needsStrictAddress({ callback: "https://evilwalletofsatoshi.com/cb", nostrPubkey: wallet.pubkey }), false);
+  assert.equal(needsStrictAddress({ callback: "https://walletofsatoshi.com.evil.test/cb", nostrPubkey: wallet.pubkey }), false);
 
   const custom = { callback: "https://unique-strict.test/cb", nostrPubkey: wallet.pubkey };
   assert.equal(needsStrictAddress(custom), false);

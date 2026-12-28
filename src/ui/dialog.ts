@@ -317,8 +317,8 @@ export class ZapDialog implements ZapDialogHandle {
         bolt11 = await askInvoice(useStrict ? target.strictAddress : target.address);
       } catch (error) {
         if (error instanceof ZapError && error.code === "notAZap" && !useStrict && target.strictAddress && !abandoned()) {
-          markStrictAddress(provider);
           bolt11 = await askInvoice(target.strictAddress);
+          if (bolt11) markStrictAddress(provider);
         } else {
           throw error;
         }

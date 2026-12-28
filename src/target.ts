@@ -199,16 +199,18 @@ export function externalOf(address: string): { label: string; link: string } | u
   const strict = address.match(/^39735:[0-9a-f]{64}:(https|wss)\/\/(.+)$/);
   if (strict) {
     const [, scheme, rest] = strict as unknown as [string, string, string];
-    const candidate = `${scheme}://${rest.replace(/^([^/?#@]+)%3A(\d+)(?=[/?#]|$)/i, "$1:$2")}`;
+    const restored = rest
+      .replace(/^\[([0-9a-f.]|%3A)+\]/i, (bracketed) => bracketed.replace(/%3A/gi, ":"))
+      .replace(/^([^/?#@\\]+)%3A(\d+)(?=[/?#\\]|$)/i, "$1:$2");
     try {
-      const parsed = new URL(candidate);
+      const parsed = new URL(`${scheme}://${restored}`);
       parsed.pathname = parsed.pathname.replace(/%3A/gi, ":");
       return describeExternal(parsed.href.replace(/\/$/, ""));
     } catch {
       return undefined;
     }
   }
-  const npub = address.match(/^39735:[0-9a-f]{64}:(npub1[02-9ac-hj-np-z]+)$/i)?.[1];
+  const npub = address.match(/^39735:[0-9a-f]{64}:(npub1[02-9ac-hj-np-z]+)$/)?.[1];
   if (npub) {
     try {
       if (decode(npub).type === "npub") return { label: shorten(npub), link: `https://njump.me/${npub}` };

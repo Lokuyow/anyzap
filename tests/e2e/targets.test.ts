@@ -369,6 +369,51 @@ test("retries with a strict address when an unknown wallet silently returns a pl
   ]);
   w.payLastOrder(ONE);
   await page.getByText("Your Zap has arrived").waitFor();
+
+  // After a successful retry, the callback is remembered and sent in strict form upfront.
+  await page.locator(".footer .zap-button").click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+});
+
+test("refuses a plain invoice and does not cache strict mode when retry also returns a plain invoice", async () => {
+  const w = new World(wallet, {
+    [ONE]: { events: [] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@broken.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@broken.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
+  assert.equal(await page.locator(".invoice-view:visible").count(), 0);
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
+  assert.equal(await page.locator(".invoice-view:visible").count(), 0);
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
 });
 
 test("refuses a plain invoice for an naddr whose d tag contains a colon", async () => {
