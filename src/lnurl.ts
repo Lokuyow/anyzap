@@ -1,4 +1,4 @@
-import { bech32 } from "@scure/base";
+import { bech32, hex } from "@scure/base";
 import { LNURL_TIMEOUT_MS } from "./config.ts";
 import type { Profile } from "./profiles.ts";
 import { shortenMiddle } from "./text.ts";
@@ -16,6 +16,7 @@ export type ZapErrorCode =
   | "walletInvalid"
   | "walletRefused"
   | "wrongAmount"
+  | "notAZap"
   | "notSigned"
   | "badSignature";
 
@@ -43,10 +44,30 @@ export interface ZapProvider {
   minMsats: number;
   maxMsats: number;
   commentAllowed: number;
+  /** SHA-256 hex of the LNURL metadata string, used to detect silent fallback to a plain invoice. */
+  metadataHash?: string;
 }
 
 const HEX_KEY = /^[0-9a-f]{64}$/i;
 const LIGHTNING_ADDRESS = /^([a-z0-9._+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)$/i;
+
+/** Wallet of Satoshi's Zap signer pubkey. Its LNURL server silently ignores `a` tags with extra ":" or kinds outside 30000-39999. */
+const WOS_NOSTR_PUBKEY = "be1d89794bf92de5dd64c1e60f6a2c70c140abac9932418fee30c5c637fe9479";
+const WOS_HOST = /(?:^|\.)(?:wallet|livingroom)ofsatoshi\.com$/i;
+const strictCallbacks = new Set<string>();
+
+export function needsStrictAddress(provider: Pick<ZapProvider, "callback" | "nostrPubkey">): boolean {
+  if (strictCallbacks.has(provider.callback) || provider.nostrPubkey === WOS_NOSTR_PUBKEY) return true;
+  try {
+    return WOS_HOST.test(new URL(provider.callback).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function markStrictAddress(provider: Pick<ZapProvider, "callback">): void {
+  strictCallbacks.add(provider.callback);
+}
 
 /** An address of an npub with its domain still fits. */
 const MAX_LABEL_LENGTH = 90;
@@ -94,7 +115,7 @@ export function findProvider(endpoint: { url: string; label: string }): Promise<
 
 export async function fetchProvider(endpoint: { url: string; label: string }): Promise<ZapProvider> {
   const data = await fetchJson(endpoint.url);
-  const { callback, allowsNostr, nostrPubkey, minSendable, maxSendable, commentAllowed } = data;
+  const { callback, allowsNostr, nostrPubkey, minSendable, maxSendable, commentAllowed, metadata } = data;
 
   if (allowsNostr !== true || typeof nostrPubkey !== "string" || !HEX_KEY.test(nostrPubkey)) {
     throw new ZapError("zapsUnsupported");
@@ -110,10 +131,11 @@ export async function fetchProvider(endpoint: { url: string; label: string }): P
     minMsats: Number(minSendable) || 1000,
     maxMsats: Number(maxSendable) || Infinity,
     commentAllowed: Number(commentAllowed) || 0,
+    metadataHash: typeof metadata === "string" ? await sha256Hex(metadata) : undefined,
   };
 }
 
-/** Asks for the invoice of a signed Zap request and checks that it is for the right amount. */
+/** Asks for the invoice of a signed Zap request and checks that it is for the right amount and is a Zap. */
 export async function requestInvoice(provider: ZapProvider, request: NostrEvent, msats: number): Promise<string> {
   const url = new URL(provider.callback);
   url.searchParams.set("amount", String(msats));
@@ -125,6 +147,7 @@ export async function requestInvoice(provider: ZapProvider, request: NostrEvent,
   const { pr } = await fetchJson(url.href);
   if (typeof pr !== "string") throw new ZapError("walletInvalid");
   if (invoiceMsats(pr) !== msats) throw new ZapError("wrongAmount");
+  if (provider.metadataHash && invoiceDescriptionHash(pr) === provider.metadataHash) throw new ZapError("notAZap");
   return pr;
 }
 
@@ -135,6 +158,35 @@ const MAX_MSATS = 21_000_000 * 100_000_000 * 1000;
 export function invoiceMsats(invoice: string): number | undefined {
   const msats = readMsats(invoice);
   return msats !== undefined && msats <= MAX_MSATS ? msats : undefined;
+}
+
+/** The description hash ("h" tag) of a BOLT 11 invoice as lowercase hex, if present and valid. */
+export function invoiceDescriptionHash(invoice: string): string | undefined {
+  const lower = invoice.toLowerCase();
+  if (!lower.includes("1")) return undefined;
+  const decoded = bech32.decodeUnsafe(lower as `${string}1${string}`, false);
+  if (!decoded) return undefined;
+  const { words } = decoded;
+  const end = words.length - 104;
+  for (let i = 7; i + 3 <= end; ) {
+    const type = words[i]!;
+    const length = (words[i + 1]! << 5) | words[i + 2]!;
+    const start = i + 3;
+    i = start + length;
+    if (i > end) return undefined;
+    if (type === 23 && length === 52) {
+      const bytes = bech32.fromWordsUnsafe(words.slice(start, i));
+      return bytes?.length === 32 ? hex.encode(bytes) : undefined;
+    }
+  }
+  return undefined;
+}
+
+async function sha256Hex(text: string): Promise<string | undefined> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return undefined;
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return hex.encode(new Uint8Array(digest));
 }
 
 function readMsats(invoice: string): number | undefined {

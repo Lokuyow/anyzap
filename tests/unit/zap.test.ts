@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { beforeEach, test } from "node:test";
 import { neventEncode, naddrEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
 import { verifyEvent } from "nostr-tools/pure";
-import { encodeLnurl, fetchProvider, invoiceMsats, payEndpoint, requestInvoice, type ZapProvider } from "../../src/lnurl.ts";
+import {
+  encodeLnurl,
+  fetchProvider,
+  invoiceDescriptionHash,
+  invoiceMsats,
+  markStrictAddress,
+  needsStrictAddress,
+  payEndpoint,
+  requestInvoice,
+  type ZapProvider,
+} from "../../src/lnurl.ts";
 import { parseTarget } from "../../src/target.ts";
 import { tagValue } from "../../src/types.ts";
 import { buildZapRequest, parseReceipt, signAnonymously, signAsSender, zapReceivers } from "../../src/zap.ts";
-import { fakeInvoice, person, receipt, sign } from "../fixtures.ts";
+import { fakeInvoice, invoiceWithHash, person, receipt, sign } from "../fixtures.ts";
 
 const alice = person();
 const bob = person();
@@ -205,4 +216,75 @@ test("has every text in both languages", async () => {
   assert.deepEqual(keys(textFor("ja")).sort(), keys(textFor("en")).sort());
   assert.equal(pickLanguage("ja-JP"), "ja");
   assert.equal(pickLanguage("fr"), "en");
+});
+
+test("reads the description hash of a BOLT 11 invoice", () => {
+  const hash = createHash("sha256").update("hello").digest("hex");
+  const invoice = invoiceWithHash(21_000, hash);
+  assert.equal(invoiceDescriptionHash(invoice), hash);
+  assert.equal(invoiceDescriptionHash(invoice.toUpperCase()), hash);
+  assert.equal(invoiceDescriptionHash(fakeInvoice(21_000)), undefined);
+  assert.equal(invoiceDescriptionHash("not-an-invoice"), undefined);
+});
+
+test("rejects an invoice whose description hash matches the LNURL metadata", async () => {
+  const metadata = JSON.stringify([["text/plain", "wallet"]]);
+  const metaHash = createHash("sha256").update(metadata).digest("hex");
+  const otherHash = createHash("sha256").update("zap-request").digest("hex");
+  mockFetch({ ...lnurlAnswer, metadata });
+  const provider = await fetchProvider(endpoint);
+  assert.equal(provider.metadataHash, metaHash);
+  const request = sign(bob, { kind: 9734, content: "" });
+
+  mockFetch({ pr: invoiceWithHash(21_000, metaHash) });
+  await assert.rejects(requestInvoice(provider, request, 21_000), { code: "notAZap" });
+
+  mockFetch({ pr: invoiceWithHash(21_000, otherHash) });
+  assert.equal(await requestInvoice(provider, request, 21_000), invoiceWithHash(21_000, otherHash));
+
+  mockFetch({ pr: fakeInvoice(21_000) });
+  assert.match(await requestInvoice(provider, request, 21_000), /^lnbc210000p1/);
+});
+
+test("detects Wallet of Satoshi and remembers strict callbacks", () => {
+  const wosPubkey = "be1d89794bf92de5dd64c1e60f6a2c70c140abac9932418fee30c5c637fe9479";
+  assert.equal(needsStrictAddress({ callback: "https://other.test/cb", nostrPubkey: wosPubkey }), true);
+  assert.equal(needsStrictAddress({ callback: "https://walletofsatoshi.com/cb", nostrPubkey: wallet.pubkey }), true);
+  assert.equal(needsStrictAddress({ callback: "https://livingroomofsatoshi.com/cb", nostrPubkey: wallet.pubkey }), true);
+
+  const custom = { callback: "https://unique-strict.test/cb", nostrPubkey: wallet.pubkey };
+  assert.equal(needsStrictAddress(custom), false);
+  markStrictAddress(custom);
+  assert.equal(needsStrictAddress(custom), true);
+});
+
+test("accepts standard and strict addresses in receipts, and overrides address in buildZapRequest", () => {
+  const cases = [
+    parseTarget("https://example.com/post", alice.pubkey),
+    parseTarget("wss://relay.example.com", alice.pubkey),
+    parseTarget(npubEncode(carol.pubkey), alice.pubkey),
+  ];
+  for (const target of cases) {
+    assert.ok(target.address && target.strictAddress);
+    const std = receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, extraTags: [["a", target.address]] });
+    const strict = receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, extraTags: [["a", target.strictAddress]] });
+    assert.ok(parseReceipt(std, target), target.address);
+    assert.ok(parseReceipt(strict, target), target.strictAddress);
+
+    const template = buildZapRequest({
+      target,
+      recipient: alice.pubkey,
+      address: target.strictAddress,
+      msats: 1000,
+      comment: "",
+      relays: ["wss://a.test"],
+      lnurl: "lnurl1xyz",
+    });
+    assert.equal(tagValue(template, "a"), target.strictAddress);
+  }
+
+  // A plain profile zap must not match when the target profile is routed to someone else.
+  const routedProfile = parseTarget(npubEncode(carol.pubkey), alice.pubkey);
+  const plainForCarol = receipt({ wallet, sender: bob, recipient: carol.pubkey, msats: 1000 });
+  assert.equal(parseReceipt(plainForCarol, routedProfile), undefined);
 });

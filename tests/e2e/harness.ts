@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { matchFilter, type Filter } from "nostr-tools/filter";
 import { chromium, type Browser, type Page, type WebSocketRoute } from "playwright";
 import type { NostrEvent } from "../../src/types.ts";
-import { fakeInvoice, receiptFor, type Person } from "../fixtures.ts";
+import { fakeInvoice, invoiceWithHash, receiptFor, type Person } from "../fixtures.ts";
 
 const built = (name: string) => fileURLToPath(new URL(`../../dist/${name}`, import.meta.url));
 
@@ -95,8 +96,10 @@ export class World {
     });
     await page.route("https://site.test/widget.js", (route) => route.fulfill({ path: built("anyzap.js") }));
     await page.route("https://site.test/login.js", (route) => route.fulfill({ path: built("login.js") }));
-    await page.route(/^https:\/\/[a-z]+\.wallet\.test\//, (route) => {
+    await page.route(/^https:\/\/(?:[a-z]+\.wallet\.test|walletofsatoshi\.com)\//, (route) => {
       const url = new URL(route.request().url());
+      const isStrict = url.host === "strict.wallet.test" || url.host === "walletofsatoshi.com";
+      const metadata = JSON.stringify([["text/plain", url.host]]);
       const json = (value: unknown) =>
         route.fulfill({ json: value, headers: { "access-control-allow-origin": "*" } });
       if (url.pathname.startsWith("/.well-known/lnurlp/")) {
@@ -108,10 +111,16 @@ export class World {
           commentAllowed: 100,
           allowsNostr: true,
           nostrPubkey: this.wallet.pubkey,
+          ...(isStrict && { metadata }),
         });
       }
-      const request = JSON.parse(url.searchParams.get("nostr")!) as NostrEvent;
-      const invoice = fakeInvoice(Number(url.searchParams.get("amount")));
+      const rawNostr = url.searchParams.get("nostr")!;
+      const request = JSON.parse(rawNostr) as NostrEvent;
+      const amount = Number(url.searchParams.get("amount"));
+      const aTag = request.tags.find(([name]) => name === "a")?.[1];
+      const valid = !isStrict || aTag === undefined || /^3\d{4}:[0-9a-f]{64}:[^:]*$/.test(aTag);
+      const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+      const invoice = isStrict ? invoiceWithHash(amount, hash(valid ? rawNostr : metadata)) : fakeInvoice(amount);
       this.orders.push({ host: url.host, request, invoice });
       return json({ pr: invoice });
     });
