@@ -1,6 +1,7 @@
 Third-party software in anyzap
 
-The published files contain the code below.
+The published files contain the code below. login.js, the optional login, contains other code, which
+login.LICENSES.txt next to it lists.
 
 ================================================================
 nostr-components (the spelling of web page addresses)

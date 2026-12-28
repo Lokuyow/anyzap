@@ -4,6 +4,7 @@ import { DEFAULT_RELAYS, EXTENSION_CHECK_MS, PAYMENT_REFRESH_MS, RECONNECT_AFTER
 import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
+import { sharedLogin } from "../login.ts";
 import { requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
@@ -64,12 +65,17 @@ export class ZapDialog implements ZapDialogHandle {
   #attempt = 0;
   /** Stops waiting for a signature, which may never come. */
   #signing: AbortController | undefined;
+  /** Takes the screens of the login away along with the form. */
+  #loggingIn: AbortController | undefined;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const { client, profiles } = sharedStores();
     const { signal } = this.#abort;
     const language = pickLanguage(options.lang);
     const text = (this.#text = textFor(language));
+    const theme = options.theme ?? themeOf(place);
+    const login = sharedLogin();
+    login.look = { language, theme };
     const recipient = options.to ? parseNpub(options.to) : undefined;
     const about = describeTarget(options.target);
     const target = resolveTarget(options.target, recipient);
@@ -102,6 +108,7 @@ export class ZapDialog implements ZapDialogHandle {
       relays: configured,
       signal,
       about: this.#describe(options.heading, about, recipient !== undefined),
+      logIn: () => login.open((this.#loggingIn = new AbortController()).signal),
       onSubmit: (request) => this.#requestZap(request),
     });
     if (recipient && about.type === "relay") this.#send.awaitCheck();
@@ -156,7 +163,7 @@ export class ZapDialog implements ZapDialogHandle {
       send: { title: zapTo, isHidden: true, below: this.#send.recipient },
       invoice: { title: text.payment, below: h("p", { class: "zapped" }, zapTo) },
     };
-    this.#dialog = this.#createDialog(options.theme ?? themeOf(place), language);
+    this.#dialog = this.#createDialog(theme, language);
     setButtonColor(this.#dialog, options.color);
 
     this.#show(options.view ?? "list");
@@ -208,6 +215,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.addEventListener("click", () => {
       this.#attempt++;
       this.#signing?.abort();
+      this.#loggingIn?.abort();
       this.#show(this.#views.invoice.hidden ? "list" : "send");
       this.#focus();
     });
@@ -268,6 +276,7 @@ export class ZapDialog implements ZapDialogHandle {
 
   async #requestZap({ msats, comment, anonymous }: SendRequest): Promise<void> {
     const attempt = ++this.#attempt;
+    this.#loggingIn?.abort();
     const account = currentAccount();
     const abandoned = () => attempt !== this.#attempt || this.#abort.signal.aborted;
     try {
@@ -334,6 +343,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#invoice.clear();
     this.#abort.abort();
     this.#signing?.abort();
+    this.#loggingIn?.abort();
     this.#feed.close();
     this.#host.remove();
   }

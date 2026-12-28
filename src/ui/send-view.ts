@@ -26,6 +26,8 @@ export interface SendViewOptions {
   profiles: ProfileStore;
   relays: string[];
   signal: AbortSignal;
+  /** Shows the screens of the login. Resolves when the person is done with them. */
+  logIn(): Promise<void>;
   /** What the form says about its target. */
   about?: HTMLElement;
   onSubmit(request: SendRequest): Promise<void>;
@@ -89,7 +91,7 @@ export class SendView {
     });
     this.#comment.placeholder = text.comment;
     this.#comment.setAttribute("aria-label", text.comment);
-    this.#sender = new SenderLine(options);
+    this.#sender = new SenderLine({ ...options, logIn: () => this.#logIn() });
     this.#card = h(
       "div",
       { class: "card draft" },
@@ -138,6 +140,16 @@ export class SendView {
     this.#update();
     // The button lost the focus when it was switched off.
     if (this.#error.textContent) this.#submit.focus();
+  }
+
+  async #logIn(): Promise<void> {
+    const before = currentAccount()?.pubkey;
+    await this.#options.logIn();
+    const now = currentAccount()?.pubkey;
+    // Whoever logs in here wants to be named. A tick that was set meanwhile stays, if nobody did.
+    if (now && now !== before && !this.#busy) this.#anonymous.checked = false;
+    this.refresh();
+    this.#update();
   }
 
   /**
@@ -287,10 +299,9 @@ export class SendView {
     this.#submit.classList.toggle("busy", this.#busy);
     // What is on its way can't change any more.
     this.#fields.inert = this.#busy;
-    const { gettingInvoice, checkingRecipient, zapAmount, zap, publicNamed, publicAnonymous, noExtension } = this.#text;
+    const { gettingInvoice, checkingRecipient, zapAmount, zap, publicNamed, publicAnonymous } = this.#text;
     this.#sender.update(this.#isAnonymous);
-    const note = this.#isAnonymous ? publicAnonymous : publicNamed;
-    const publicNote = this.#canSign ? note : `${noExtension} ${note}`;
+    const publicNote = this.#isAnonymous ? publicAnonymous : publicNamed;
     // Screen readers say it again whenever it is set, so leave it alone while the amount is typed.
     if (this.#publicNote.textContent !== publicNote) this.#publicNote.textContent = publicNote;
     const action = sats > 0 ? zapAmount(formatNumber(sats)) : zap;
