@@ -117,7 +117,7 @@ class Widget {
 
     const show = host.getAttribute("show");
     const isRow = show === "row";
-    // Where no Zaps are shown, the button is the only way to the list.
+    // Without Zaps on the page, the button follows the view attribute.
     const button = this.#createButton(isRow ? text.zapShort : text.zap, show === "button" ? options.view : "send");
     const openList = () => void this.open("list");
     const look = h("div", { lang: this.#language });

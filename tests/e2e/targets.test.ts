@@ -147,9 +147,16 @@ test("follows changes to the element, and takes its text for the button", async 
   assert.deepEqual(await shown(page), ["70"]);
   assert.equal(await page.locator(".zap-button").innerText(), "Send a Zap");
 
-  // A button alone asks the relays for nothing, and opens the list.
+  // A button alone asks the relays for nothing, and opens the form unless view="list" is set.
   await page.locator("any-zap").evaluate((node) => node.setAttribute("show", "button"));
   await page.locator("any-zap .card").waitFor({ state: "detached" });
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list .card").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await page.locator("any-zap").evaluate((node) => node.setAttribute("view", "list"));
   await page.locator(".zap-button").click();
   await page.locator(".dialog-list .card").waitFor();
 });

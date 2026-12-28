@@ -77,7 +77,7 @@ test("shows what the usual relays have at once, and adds the rest when the relay
     [IN]: { events: [shared, zap(7_000, { created_at: now() - 40 }), ...old.filter((_, index) => index % 2 === 0)] },
     [BOTH]: { events: [zap(9_000, { created_at: now() - 60, extraTags: [["e", post.id]] })] },
   });
-  const page = await w.page(browser, button());
+  const page = await w.page(browser, button('data-anyzap-view="list"'));
   await page.locator("#open").click();
   await page.locator(".amount").getByText("1,001").waitFor();
   assert.equal(await page.locator(".amount").getByText(/^7$/).count(), 0);
@@ -147,6 +147,7 @@ test("uses only the relays that the page names, if it names any", async () => {
   assert.deepEqual(await send(page, w), ["wss://own.test"]);
   w.payLastOrder("wss://own.test");
   await page.getByText("Your Zap has arrived").waitFor();
+  await page.locator(".dialog-list .card").nth(1).waitFor();
   assert.deepEqual(await amounts(page), ["21", "4"]);
   assert.equal(w.connections[IN], undefined);
 });
@@ -206,4 +207,19 @@ test("many elements for one person share the look-up and the connections", async
   for (const relay of [IN, BOTH, DEFAULT, PROFILES]) assert.equal(w.connections[relay], 1, relay);
   const lookups = w.asked.filter(({ relay, filters }) => relay === PROFILES && filters[0]!.kinds?.includes(10002));
   assert.equal(lookups.filter(({ filters }) => filters[0]!.authors!.includes(alice.pubkey)).length, 1);
+});
+
+test("loads receipts from NIP-65 inbox relays when switching from send to list", async () => {
+  const w = world([LIST], { [IN]: { events: [zap(42_000)] } });
+  const page = await w.page(browser, button());
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(200);
+  // receiptRelays() may send a limit: 1 probe to inbox relays, but the list itself must not load yet.
+  assert.equal(
+    w.asked.some(({ relay, filters }) => relay === IN && filters.some((f) => f.kinds?.includes(9735) && f.limit !== 1)),
+    false,
+  );
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list").getByText("42").waitFor();
 });

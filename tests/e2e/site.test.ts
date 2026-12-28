@@ -104,7 +104,7 @@ test("makes code, a preview and a link from an account alone", async () => {
   await page.locator(".stage .chip").nth(2).waitFor();
   assert.match(await code(page), /show="row"/);
   await page.getByLabel("ボタンだけ").check();
-  await page.getByText("押すと、届いたZapの一覧と送る画面がダイアログで開きます。").waitFor();
+  await page.getByText("押すと、送る画面がダイアログで開きます。届いたZapの一覧も見られます。").waitFor();
   await page.locator(".stage .chip").first().waitFor({ state: "detached" });
   assert.match(await code(page), /show="button"/);
   await page.getByRole("button", { name: "標準に戻す" }).click();
