@@ -121,11 +121,11 @@ export class Login {
       await current.restore();
       return (await current.core.createAuthService(signal).getEventSigner()).signEvent(event);
     };
-    this.#stop = keytten.session.subscribe(({ isAuthenticated, type, pubkey }) => {
+    this.#stop = keytten.session.subscribe(({ isAuthenticated, method, pubkey }) => {
       const wasLoggedIn = currentAccount() !== undefined;
       const waiting = () => {
         const { approveInApp, approveInNosskey } = siteText(this.#language);
-        return type === "nip46" ? approveInApp : type === "nosskey" ? approveInNosskey : undefined;
+        return method === "nip46" ? approveInApp : method === "nosskey" ? approveInNosskey : undefined;
       };
       setAccount(isAuthenticated ? { pubkey, waiting, signEvent } : undefined);
       if (isAuthenticated || wasLoggedIn) writeNote(isAuthenticated);
