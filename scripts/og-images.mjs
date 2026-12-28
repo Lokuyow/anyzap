@@ -15,7 +15,6 @@ const font = process.argv[2];
 const face = font
   ? `@font-face { font-family: Given; font-weight: 900; src: url(data:font/woff2;base64,${await readFile(font, "base64")}) }`
   : "";
-const icon = await readFile(new URL("icon.svg", assets), "utf8");
 
 const style = `
   ${face}
@@ -25,8 +24,7 @@ const style = `
     height: 630px; padding-bottom: 30px; overflow: hidden;
     background: #0f0f0f; color: #fff; font-family: Inter, Given, "Noto Sans JP", sans-serif; font-weight: 900;
   }
-  .brand { display: flex; align-items: center; gap: 16px; font-size: 50px; line-height: 1.2 }
-  .brand svg { width: 60px }
+  .brand { font-size: 50px; line-height: 1.2 }
   h1 { font: inherit; font-size: 88px; line-height: 1.25; text-align: center; white-space: nowrap }
   /* The full stop is half empty, which would push its line to the left. */
   h1 span { margin-right: -0.5em }
@@ -53,7 +51,7 @@ const { CHROMIUM_PATH: executablePath } = process.env;
 const browser = await chromium.launch({ executablePath, args: executablePath ? ["--no-sandbox"] : [] });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 for (const [name, content] of Object.entries(pictures)) {
-  await page.setContent(`<!doctype html><html lang="ja"><style>${style}</style><div class="brand">${icon}anyzap</div>${content}${strip}`);
+  await page.setContent(`<!doctype html><html lang="ja"><style>${style}</style><div class="brand">anyzap</div>${content}${strip}`);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: fileURLToPath(new URL(name, assets)) });
 }
