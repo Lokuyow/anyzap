@@ -254,6 +254,71 @@ test("leads to the page on which a signer app wants an approval, above the form,
   }
 });
 
+test("doesn't ask for the approval of a signer app any more once the person left", async () => {
+  const w = world();
+  const app = new SignerApp(w, "wss://signer.test", bob);
+  app.approves = false;
+  app.approvalPage = "https://signer.test/approve";
+  app.isSlow = true;
+  const { page } = await open(w, share);
+  await logInWithApp(page, app);
+  const question = page.getByRole("heading", { name: "署名アプリの許可が必要です" });
+  const signing = page.getByRole("button", { name: "署名アプリで許可してください" });
+  const requests = () => app.asked.filter((method) => method === "sign_event").length;
+
+  await zap(page).click();
+  await address(page).waitFor();
+  await page.getByRole("radio", { name: "500 sats", exact: true }).check();
+  await page.getByLabel("コメント").fill("いい記事だった");
+  const leave = [
+    () => page.locator(".back-button").click(),
+    () => page.locator(".close-button").click(),
+    () => page.keyboard.press("Escape"),
+  ];
+  for (const [index, go] of leave.entries()) {
+    await send(page).click();
+    await signing.waitFor();
+    await until(() => requests() === index + 1);
+    await go();
+    await signing.waitFor({ state: "hidden" });
+    // The page to approve on, and then the signature, come only now.
+    app.namePage();
+    await page.waitForTimeout(500);
+    assert.equal(await question.isVisible(), false);
+    app.approve();
+    await page.waitForTimeout(500);
+    assert.equal(await question.isVisible(), false);
+    assert.equal(w.orders.length, 0);
+    await (index === 0 ? zapInDialog(page) : zap(page)).click();
+    await address(page).waitFor();
+    if (index === 0) assert.equal(await page.getByLabel("コメント").inputValue(), "いい記事だった");
+  }
+
+  // A question that is on the screen goes away with the form. It covers the buttons of the form, so
+  // that only the page itself can close that meanwhile.
+  await send(page).click();
+  await until(() => requests() === 4);
+  app.namePage();
+  await question.waitFor();
+  await page.locator(".back-button").evaluate((button) => (button as HTMLElement).click());
+  await question.waitFor({ state: "hidden" });
+  app.approve();
+  await page.waitForTimeout(500);
+  assert.equal(w.orders.length, 0);
+
+  // Nothing of that is in the way of the next one.
+  await zapInDialog(page).click();
+  await send(page).click();
+  await until(() => requests() === 5);
+  app.namePage();
+  await question.waitFor();
+  app.approve();
+  await page.locator(".invoice-view").waitFor();
+  assert.equal(await question.isVisible(), false);
+  assert.equal(w.orders.length, 1);
+  assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+});
+
 test("signs with Nosskey, which asks above the form each time, and keeps the form when it is refused", async () => {
   for (const mobile of [false, true]) {
     const w = world();

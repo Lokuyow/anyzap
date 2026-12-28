@@ -12,6 +12,8 @@ export class SignerApp {
   approves = true;
   /** A page on which the app wants the person to approve signatures, if it does. */
   approvalPage: string | undefined;
+  /** Whether the app names that page only with `namePage()`, as over a slow relay. */
+  isSlow = false;
   /** How far the clock of the page was put forward. */
   secondsAhead = 0;
   readonly #key = person();
@@ -19,6 +21,7 @@ export class SignerApp {
   readonly #relay: string;
   readonly #user: Person;
   #waiting: Array<() => void> = [];
+  #pages: Array<() => void> = [];
 
   constructor(world: World, relay: string, user: Person) {
     this.#world = world;
@@ -39,6 +42,10 @@ export class SignerApp {
     const { hostname, searchParams } = new URL(uri);
     if (!searchParams.getAll("relay").some((relay) => new URL(relay).origin === this.#relay)) throw new Error("no common relay");
     this.#send(hostname, { id: "scan", result: searchParams.get("secret")! });
+  }
+
+  namePage(): void {
+    for (const name of this.#pages.splice(0)) name();
   }
 
   approve(): void {
@@ -63,7 +70,9 @@ export class SignerApp {
       const answer = () => reply(JSON.stringify(sign(this.#user, JSON.parse(params[0]!) as Template)));
       if (this.approves) answer();
       else {
-        if (this.approvalPage) this.#send(event.pubkey, { id, result: "auth_url", error: this.approvalPage });
+        const { approvalPage } = this;
+        if (approvalPage) this.#pages.push(() => this.#send(event.pubkey, { id, result: "auth_url", error: approvalPage }));
+        if (!this.isSlow) this.namePage();
         this.#waiting.push(answer);
       }
     }
