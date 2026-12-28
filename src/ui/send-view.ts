@@ -1,4 +1,3 @@
-import { currentAccount } from "../account.ts";
 import { amountClasses, FIRST_AMOUNT, MAX_COMMENT_LENGTH } from "../config.ts";
 import { formatNumber, h } from "../dom.ts";
 import type { ZapProvider } from "../lnurl.ts";
@@ -26,8 +25,12 @@ export interface SendViewOptions {
   profiles: ProfileStore;
   relays: string[];
   signal: AbortSignal;
+  /** The logged-in account or host-supplied signer, if any. */
+  account(): { pubkey?: string } | undefined;
+  /** Whether window.nostr (NIP-07) may be queried and used. */
+  allowExtension: boolean;
   /** Shows the screens of the login. Resolves when the person is done with them. */
-  logIn(): Promise<void>;
+  logIn?(): Promise<void>;
   /** What the form says about its target. */
   about?: HTMLElement;
   onSubmit(request: SendRequest): Promise<void>;
@@ -91,7 +94,7 @@ export class SendView {
     });
     this.#comment.placeholder = text.comment;
     this.#comment.setAttribute("aria-label", text.comment);
-    this.#sender = new SenderLine({ ...options, logIn: () => this.#logIn() });
+    this.#sender = new SenderLine({ ...options, logIn: options.logIn ? () => this.#logIn() : undefined });
     this.#card = h(
       "div",
       { class: "card draft" },
@@ -143,9 +146,10 @@ export class SendView {
   }
 
   async #logIn(): Promise<void> {
-    const before = currentAccount()?.pubkey;
+    if (!this.#options.logIn) return;
+    const before = this.#options.account()?.pubkey;
     await this.#options.logIn();
-    const now = currentAccount()?.pubkey;
+    const now = this.#options.account()?.pubkey;
     // Whoever logs in here wants to be named. A tick that was set meanwhile stays, if nobody did.
     if (now && now !== before && !this.#busy) this.#anonymous.checked = false;
     this.refresh();
@@ -158,7 +162,7 @@ export class SendView {
    */
   refresh(): void {
     if (this.#busy) return;
-    const canSign = Boolean(currentAccount() ?? window.nostr);
+    const canSign = Boolean(this.#options.account() ?? (this.#options.allowExtension && window.nostr));
     if (canSign === this.#canSign) {
       // It may be another account, though.
       this.#sender.update(this.#isAnonymous);

@@ -1,5 +1,4 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { currentAccount } from "../account.ts";
 import { h } from "../dom.ts";
 import type { ProfileStore } from "../profiles.ts";
 import { shorten } from "../target.ts";
@@ -12,8 +11,12 @@ export interface SenderLineOptions {
   /** The relays that the page names, if it names any. They are asked for profiles too. */
   relays: string[];
   signal: AbortSignal;
+  /** The logged-in account or host-supplied signer, if any. */
+  account(): { pubkey?: string } | undefined;
+  /** Whether window.nostr (NIP-07) may be queried and shown. */
+  allowExtension: boolean;
   /** Shows the screens of the login. Resolves when the person is done with them. */
-  logIn(): Promise<void>;
+  logIn?(): Promise<void>;
 }
 
 /** What the button does: asks the extension, shows the ways to log in, or changes the account. */
@@ -58,8 +61,9 @@ export class SenderLine {
   }
 
   update(isAnonymous: boolean): void {
-    const pubkey = currentAccount()?.pubkey ?? known;
-    const canAsk = Boolean(window.nostr?.getPublicKey);
+    const account = this.#options.account();
+    const pubkey = account ? account.pubkey : this.#options.allowExtension ? known : undefined;
+    const canAsk = this.#options.allowExtension && Boolean(window.nostr?.getPublicKey);
     if (isAnonymous === this.#isAnonymous && canAsk === this.#canAsk && pubkey === this.#pubkey) return;
     this.#isAnonymous = isAnonymous;
     this.#canAsk = canAsk;
@@ -90,8 +94,11 @@ export class SenderLine {
 
   /** Nobody is named if the person chose that, though they could sign. */
   get #action(): Action | undefined {
-    if (this.#isAnonymous && (this.#canAsk || currentAccount())) return undefined;
-    return this.#pubkey ? "change" : this.#canAsk ? "showName" : "logIn";
+    const canSign = this.#canAsk || Boolean(this.#options.account());
+    if (this.#isAnonymous && canSign) return undefined;
+    if (this.#pubkey) return this.#options.logIn ? "change" : undefined;
+    if (this.#canAsk) return "showName";
+    return this.#options.logIn ? "logIn" : undefined;
   }
 
   async #press(): Promise<void> {
@@ -99,7 +106,7 @@ export class SenderLine {
     if (this.#isBusy || !action) return;
     this.#setBusy(true);
     try {
-      await (action === "showName" ? this.#ask() : this.#options.logIn());
+      await (action === "showName" ? this.#ask() : this.#options.logIn!());
       this.#failed = undefined;
     } catch {
       // Declined, or there is no key in it, or the login couldn't be loaded. The form works as before.

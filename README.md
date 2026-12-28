@@ -72,6 +72,15 @@ document.querySelector("any-zap").open("send");
 
 With the script tag, the same function is `window.anyzap.openZapDialog`.
 
+`openZapDialog` also accepts these JavaScript-only options (in addition to the attribute names in camelCase):
+
+| Option | |
+| --- | --- |
+| `signer` | `{ pubkey?, getPublicKey?(), signEvent(event) }` from your app. Overrides both the built-in login and NIP-07 extensions, and hides the login/change buttons. |
+| `login` | `false` disables the built-in login (Nosskey / NIP-46) and ignores any session saved by it, while keeping NIP-07 and anonymous Zaps. Default: `true`. |
+| `event` | A pre-fetched signed event for a `note`, `nevent` or `naddr` target. If valid and matching, relays aren't asked for the post again. |
+| `profile` | A pre-fetched signed `kind: 0` event. Shown immediately if valid, while relays are still checked for newer versions. |
+
 ## Appearance
 
 ### Light and dark
