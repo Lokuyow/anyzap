@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { naddrEncode, noteEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { naddrEncode, noteEncode, nprofileEncode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { DEFAULT_WALLET, WALLETS } from "../../src/config.ts";
 import {
   canonicalRelay,
@@ -63,21 +63,44 @@ test("spells every address of a relay the same way", () => {
 test("keeps what is zapped apart from who receives it", () => {
   const page = parseTarget("https://example.com/post/", alice.pubkey);
   assert.equal(page.address, `39735:${alice.pubkey}:https://example.com/post`);
-  assert.deepEqual(page.receiptFilter, { kinds: [9735], "#a": [page.address] });
+  assert.equal(page.strictAddress, `39735:${alice.pubkey}:https//example.com/post`);
+  assert.deepEqual(page.receiptFilter, { kinds: [9735], "#a": [page.address, page.strictAddress] });
   assert.equal(page.link, "https://example.com/post");
+  assert.equal(
+    parseTarget("https://example.com:8443/a:b", alice.pubkey).strictAddress,
+    `39735:${alice.pubkey}:https//example.com%3A8443/a%3Ab`,
+  );
+  assert.equal(
+    parseTarget("wss://relay.example.com/", alice.pubkey).strictAddress,
+    `39735:${alice.pubkey}:wss//relay.example.com`,
+  );
+  assert.equal(
+    parseTarget("wss://relay.example.com:8443/inbox/", alice.pubkey).strictAddress,
+    `39735:${alice.pubkey}:wss//relay.example.com%3A8443/inbox`,
+  );
   assert.throws(() => parseTarget("https://example.com/post"), { code: "noRecipient" });
 
   // Zaps for one account that somebody else receives aren't mixed with either's own.
   const npub = npubEncode(alice.pubkey);
   const payee = person().pubkey;
-  assert.deepEqual(parseTarget(npub, payee).receiptFilter, { kinds: [9735], "#a": [`0:${alice.pubkey}:`] });
+  assert.deepEqual(parseTarget(npub, payee).receiptFilter, {
+    kinds: [9735],
+    "#a": [`0:${alice.pubkey}:`, `39735:${payee}:${npub}`],
+  });
+  assert.equal(parseTarget(npub, payee).strictAddress, `39735:${payee}:${npub}`);
+  const nprofile = nprofileEncode({ pubkey: alice.pubkey });
+  assert.equal(parseTarget(nprofile, payee).address, `0:${alice.pubkey}:`);
+  assert.equal(parseTarget(nprofile, payee).strictAddress, `39735:${payee}:${npub}`);
   for (const same of [parseTarget(npub), parseTarget(npub, alice.pubkey)]) {
     assert.equal(same.address, undefined);
+    assert.equal(same.strictAddress, undefined);
     assert.deepEqual(same.receiptFilter, { kinds: [9735], "#p": [alice.pubkey] });
   }
 
   const naddr = naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "a:b" });
-  assert.equal(parseTarget(` nostr:${naddr} `).address, `30023:${alice.pubkey}:a:b`);
+  const parsedNaddr = parseTarget(` nostr:${naddr} `);
+  assert.equal(parsedNaddr.address, `30023:${alice.pubkey}:a:b`);
+  assert.equal(parsedNaddr.strictAddress, undefined);
   assert.deepEqual(parseTarget(noteEncode("ab".repeat(32))).receiptFilter, { kinds: [9735], "#e": ["ab".repeat(32)] });
   assert.equal(describeTarget("https://example.com/post?utm_source=x").label, "example.com/post");
   const japanese = describeTarget("https://example.com/記事");
@@ -116,14 +139,45 @@ test("says why nobody can be zapped for a relay", async () => {
 });
 
 test("reads the page or relay in the address of a receipt, and nothing else", () => {
+  const npub = npubEncode(alice.pubkey);
   assert.deepEqual(externalOf(`39735:${alice.pubkey}:https://example.com/a:b`), {
     label: "example.com/a:b",
     link: "https://example.com/a:b",
   });
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:https//example.com/a%3Ab`), {
+    label: "example.com/a:b",
+    link: "https://example.com/a:b",
+  });
   assert.equal(externalOf(`39735:${alice.pubkey}:wss://relay.example.com`)?.link, "https://relay.example.com");
+  assert.equal(externalOf(`39735:${alice.pubkey}:wss//relay.example.com`)?.link, "https://relay.example.com");
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:wss//relay.example.com%3A8443/inbox`), {
+    label: "relay.example.com:8443/inbox",
+    link: "https://relay.example.com:8443/inbox",
+  });
+  assert.equal(externalOf(`39735:${alice.pubkey}:https//example.com/\u202Emoc`)?.label, "example.com/%E2%80%AEmoc");
   assert.equal(externalOf(`39735:${alice.pubkey}:https://%/`), undefined);
+  assert.equal(externalOf(`39735:${alice.pubkey}:https//%`), undefined);
   assert.equal(externalOf(`39735:${alice.pubkey}:https://example.com/\u202Emoc`)?.label, "example.com/%E2%80%AEmoc");
-  for (const other of [`30023:${alice.pubkey}:https://example.com`, `39735:${alice.pubkey}:javascript:alert(1)`, npubEncode(alice.pubkey)]) {
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:${npub}`), {
+    label: `${npub.slice(0, 12)}...${npub.slice(-4)}`,
+    link: `https://njump.me/${npub}`,
+  });
+  for (const url of ["https://[::1]/post", "https://[2001:db8::1]:8443/a:b", "wss://[::1]:7777"]) {
+    const target = parseTarget(url, alice.pubkey);
+    assert.deepEqual(externalOf(target.strictAddress!), externalOf(target.address!), url);
+  }
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:https//example.com%3A8080\\bar`), {
+    label: "example.com:8080/bar",
+    link: "https://example.com:8080/bar",
+  });
+  assert.deepEqual(externalOf(`39735:${alice.pubkey}:https//example.com\\foo%3A80/bar`), {
+    label: "example.com/foo:80/bar",
+    link: "https://example.com/foo:80/bar",
+  });
+  assert.equal(externalOf(`39735:${alice.pubkey}:${npub.toUpperCase()}`), undefined);
+  assert.equal(externalOf(`39735:${alice.pubkey.toUpperCase()}:${npub}`), undefined);
+  assert.equal(externalOf(`39735:${alice.pubkey}:npub1invalid`), undefined);
+  for (const other of [`30023:${alice.pubkey}:https://example.com`, `39735:${alice.pubkey}:javascript:alert(1)`, npub]) {
     assert.equal(externalOf(other), undefined);
   }
 });

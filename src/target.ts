@@ -1,4 +1,4 @@
-import { decode } from "nostr-tools/nip19";
+import { decode, npubEncode } from "nostr-tools/nip19";
 import { LNURL_TIMEOUT_MS } from "./config.ts";
 import { ZapError } from "./lnurl.ts";
 import { shortenMiddle } from "./text.ts";
@@ -14,6 +14,8 @@ export interface Target {
   pubkey?: string;
   eventId?: string;
   address?: string;
+  /** Addressable fallback without extra ":" for wallets that reject them in "a" tags. */
+  strictAddress?: string;
   kind?: number;
   /** The address of a web page or relay, spelled the one way that its Zaps use. */
   url?: string;
@@ -62,9 +64,11 @@ export function parseTarget(input: string, recipient?: string): Target {
       const profile = { ...common, type: "profile", pubkey, relayHints } as const;
       if (!recipient || recipient === pubkey) return { ...profile, receiptFilter: { kinds, "#p": [pubkey] } };
       // The "p" tag has to name who is paid, so the account that the Zap is for needs another
-      // place. This is the address of its profile (NIP-01).
+      // place. This is the address of its profile (NIP-01), plus a kind-39735 fallback for wallets
+      // that reject kinds outside 30000-39999 in "a" tags.
       const address = `0:${pubkey}:`;
-      return { ...profile, address, receiptFilter: { kinds, "#a": [address] } };
+      const strictAddress = `${EXTERNAL_KIND}:${recipient}:${npubEncode(pubkey)}`;
+      return { ...profile, address, strictAddress, receiptFilter: { kinds, "#a": [address, strictAddress] } };
     }
     case "note":
       return {
@@ -104,16 +108,20 @@ export function parseTarget(input: string, recipient?: string): Target {
   }
 }
 
+const withoutColons = (url: string): string => url.replace(/^(https|wss):\/\//, "$1//").replaceAll(":", "%3A");
+
 function externalTarget(type: "page" | "relay", url: string, recipient: string): Target {
   const address = `${EXTERNAL_KIND}:${recipient}:${url}`;
+  const strictAddress = `${EXTERNAL_KIND}:${recipient}:${withoutColons(url)}`;
   return {
     ...describeExternal(url),
     type,
     pubkey: recipient,
     address,
+    strictAddress,
     url,
     relayHints: [],
-    receiptFilter: { kinds: [9735], "#a": [address] },
+    receiptFilter: { kinds: [9735], "#a": [address, strictAddress] },
   };
 }
 
@@ -177,16 +185,40 @@ export function parseNpub(input: string): string {
   return target.pubkey;
 }
 
-/** The web page or relay that the address of a Zap receipt names, if it names one. */
+/** The web page, relay, or account that the address of a Zap receipt names, if it names one. */
 export function externalOf(address: string): { label: string; link: string } | undefined {
-  const url = address.match(/^39735:[0-9a-f]{64}:((?:https|wss):\/\/.+)$/)?.[1];
-  if (!url) return undefined;
-  try {
-    // The parser encodes characters that could disguise the address.
-    return describeExternal(new URL(url).href.replace(/\/$/, ""));
-  } catch {
-    return undefined;
+  const standard = address.match(/^39735:[0-9a-f]{64}:((?:https|wss):\/\/.+)$/)?.[1];
+  if (standard) {
+    try {
+      // The parser encodes characters that could disguise the address.
+      return describeExternal(new URL(standard).href.replace(/\/$/, ""));
+    } catch {
+      return undefined;
+    }
   }
+  const strict = address.match(/^39735:[0-9a-f]{64}:(https|wss)\/\/(.+)$/);
+  if (strict) {
+    const [, scheme, rest] = strict as unknown as [string, string, string];
+    const restored = rest
+      .replace(/^\[([0-9a-f.]|%3A)+\]/i, (bracketed) => bracketed.replace(/%3A/gi, ":"))
+      .replace(/^([^/?#@\\]+)%3A(\d+)(?=[/?#\\]|$)/i, "$1:$2");
+    try {
+      const parsed = new URL(`${scheme}://${restored}`);
+      parsed.pathname = parsed.pathname.replace(/%3A/gi, ":");
+      return describeExternal(parsed.href.replace(/\/$/, ""));
+    } catch {
+      return undefined;
+    }
+  }
+  const npub = address.match(/^39735:[0-9a-f]{64}:(npub1[02-9ac-hj-np-z]+)$/)?.[1];
+  if (npub) {
+    try {
+      if (decode(npub).type === "npub") return { label: shorten(npub), link: `https://njump.me/${npub}` };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** One spelling for every address of a relay, like that of a web page: no slash at the end. */
