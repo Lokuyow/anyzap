@@ -109,16 +109,11 @@ export const DEFAULT_WALLET = "lightning:";
 
 /**
  * What to put before an invoice to open it in one particular wallet, the most used ones first. Only
- * wallets that are kept up to date, work on both iOS and Android, and read such a link on both. That
- * is in the source code of all but the first:
+ * wallets that are kept up to date, are in the app stores for both iOS and Android, and read such a
+ * link on both. That is in the source code of all but the first:
  * - Wallet of Satoshi isn't open source. damus-io/damus (Wallet.swift, Info.plist) and
  *   0xchat-app/0xchat-app-main (wallet_model.dart) open it this way.
  * - getAlby/go: app.config.js, lib/link.ts and lib/constants.ts
- * - Coinos is a website. src/routes/(app)/send/lightning/[payreq] in the coinos-ui repository reads
- *   the invoice and pays once its form is sent. That source is no longer public, only its forks.
- * - Coinos v3 is another wallet than Coinos, with its own balance: a website, and an app on Android
- *   that has the site's links. Both read "u" in src/app.js of git.coinos.io/coinosv3, and pay once a
- *   button is pressed. Its F-Droid build has only "lightning:", so that is the default wallet's link.
  * - blinkbitcoin/blink-mobile: AndroidManifest.xml, Info.plist and app/navigation/deep-link-screens.ts
  * - ACINQ/phoenix: AndroidManifest.xml, SceneDelegate.swift and Parser.kt
  * - ZeusLN/zeus: AndroidManifest.xml, Info.plist and utils/AddressUtils.ts
@@ -127,8 +122,6 @@ export const DEFAULT_WALLET = "lightning:";
 export const WALLETS: ReadonlyArray<readonly [string, string]> = [
   ["Wallet of Satoshi", "walletofsatoshi:lightning:"],
   ["Alby Go", "alby:lightning:"],
-  ["Coinos", "https://coinos.io/send/lightning/"],
-  ["Coinos v3", "https://v3.coinos.io/?u=lightning:"],
   ["Blink", "blink:"],
   ["Phoenix", "phoenix:lightning:"],
   ["ZEUS", "zeusln:"],

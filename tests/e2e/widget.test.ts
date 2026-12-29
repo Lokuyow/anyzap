@@ -333,27 +333,6 @@ test("offers wallets for phones only where there is a touch screen", async () =>
   await page.getByText("Payment sent.").waitFor();
 });
 
-test("a wallet that is a website opens in a tab of its own", async () => {
-  const w = world();
-  const page = await w.page(browser, sendButton, { mobile: true });
-  await page.click("#open");
-  await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("button", { name: "Send 100 sats" }).click();
-  await page.locator(".invoice-view").waitFor();
-  const link = page.getByRole("link", { name: "Open wallet" });
-  const look = () => link.evaluate((node: HTMLAnchorElement) => [node.href, node.target, node.rel]);
-  const { invoice } = w.orders[0]!;
-  await page.getByLabel("Lightning wallet").selectOption({ label: "Coinos" });
-  assert.deepEqual(await look(), [`https://coinos.io/send/lightning/${invoice}`, "_blank", "noopener noreferrer"]);
-  await page.getByLabel("Lightning wallet").selectOption({ label: "Coinos v3" });
-  assert.deepEqual(await look(), [`https://v3.coinos.io/?u=lightning:${invoice}`, "_blank", "noopener noreferrer"]);
-  const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
-  await tab.close();
-  await page.getByText("Waiting for the payment...").waitFor();
-  await page.getByLabel("Lightning wallet").selectOption({ label: "Blink" });
-  assert.deepEqual(await look(), [`blink:${invoice}`, "", "noopener noreferrer"]);
-});
-
 test("doesn't pay when the person goes back before the browser wallet is ready", async () => {
   const w = world();
   const page = await w.page(browser, listButton, {

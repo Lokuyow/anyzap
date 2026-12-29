@@ -25,7 +25,7 @@ export class InvoiceView {
   readonly #browserWallet = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
   readonly #defaultWallet = h("option", { value: DEFAULT_WALLET });
   readonly #wallet = h("select", { name: "wallet" }, this.#defaultWallet);
-  readonly #open = h("a", { rel: "noopener noreferrer" });
+  readonly #open = h("a");
   readonly #walletRow = h("div", { class: "pay-row" }, this.#wallet, this.#open);
   readonly #status = h("p", { class: "status", role: "status" });
   readonly #text: Text;
@@ -116,8 +116,6 @@ export class InvoiceView {
     this.#open.hidden = hasBrowserWallet && this.#wallet.value === DEFAULT_WALLET;
     this.#open.className = hasBrowserWallet ? "secondary-button" : "zap-button";
     this.#open.href = this.#wallet.value + (this.#invoice?.bolt11 ?? "");
-    // A website opens in a tab of its own, so that this one can still show the receipt.
-    this.#open.target = this.#wallet.value.startsWith("https:") ? "_blank" : "";
   }
 
   async #copy(): Promise<void> {

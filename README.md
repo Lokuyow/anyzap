@@ -179,7 +179,7 @@ Zap receipts live on relays, and the recipient's wallet publishes them where the
 
 ### What visitors' browsers connect to
 
-The relays above, the relays that the people shown write to (for the recipient's profile, or senders missing from the profile relays), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` that shows Zaps does this when it comes into view (unless a fresh browser cache covers it), everything else when it is pressed. A visitor who picks Coinos or Coinos v3 to pay opens its website, coinos.io or v3.coinos.io, with the invoice in the address. A visitor who logs in also connects to where the script came from, and to nosskey.app or the relays of their signer app.
+The relays above, the relays that the people shown write to (for the recipient's profile, or senders missing from the profile relays), a zapped relay's own address for who runs it, the recipient's Lightning address server, and the servers that host the pictures of the people shown. The list of Zaps also checks their [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) names at the domain in each name. An `<any-zap>` that shows Zaps does this when it comes into view (unless a fresh browser cache covers it), everything else when it is pressed. A visitor who logs in also connects to where the script came from, and to nosskey.app or the relays of their signer app.
 
 ### Links from the setup page
 
