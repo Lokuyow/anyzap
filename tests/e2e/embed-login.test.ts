@@ -223,7 +223,7 @@ test("shows no screen of the login once the person has left the form", async () 
     await new Promise((resolve) => setTimeout(resolve, 700));
     await route.fulfill({ path: join(root, "dist/login.js") });
   });
-  for (const leave of [".back-button", ".close-button", ".send-view button[type=submit]"]) {
+  for (const leave of [".list-button", ".close-button", ".send-view button[type=submit]"]) {
     await page.reload();
     await openForm(page);
     await logIn(page).click();

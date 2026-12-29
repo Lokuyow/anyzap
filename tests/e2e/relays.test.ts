@@ -193,7 +193,7 @@ test("asks for profiles and relay lists on the relays for those, and not on the 
     await page.locator("any-zap .chip").waitFor();
     await page.locator("any-zap .zap-button").first().click();
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.locator(".back-button").click();
+    await page.locator(".list-button").click();
     await page.locator(".dialog-list").getByText("Bob").waitFor();
     // The cached list can be there before the relays that Alice writes to are asked.
     const expected = [...PROFILE_RELAYS, ...more].sort();
@@ -371,7 +371,7 @@ test("loads receipts from NIP-65 inbox relays when switching from send to list",
     w.asked.some(({ relay, filters }) => relay === IN && filters.some((f) => f.kinds?.includes(9735) && f.limit !== 1)),
     false,
   );
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list").getByText("42").waitFor();
 });
 
@@ -405,12 +405,12 @@ test("keeps the cached list aside while the form is open, and shows it without g
   assert.equal(w.lnurlRequests, 1);
   assert.ok(w.asked.some(({ relay, filters }) => relay === PROFILES && filters[0]!.authors?.includes(alice.pubkey)));
 
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .amount").getByText(/^8$/).waitFor();
   assert.deepEqual(await amounts(page), ["8", "7", "6"]);
   assert.equal(receipts().some(({ filters }) => filters.some(({ limit }) => limit === 20)), false);
   await page.locator(".footer .zap-button").click();
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   assert.deepEqual(await amounts(page), ["8", "7", "6"]);
 });
 
@@ -427,7 +427,7 @@ test("reads a relay that the cache doesn't cover, though it was named while the 
   await page.locator("any-zap .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.waitForTimeout(400);
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .amount").getByText(/^9$/).waitFor();
   assert.deepEqual(await amounts(page), ["6", "9"]);
 });
@@ -536,7 +536,8 @@ test("pays a profile that the page supplies without a relay, unless a newer one 
   assert.equal(await page.locator(".send-view .zap-button").isDisabled(), true);
   await page.locator(".close-button").click();
 
-  await open(now(), "alice@new.wallet.test");
+  // On the same date the lowest id would win.
+  await open(now() + 10, "alice@new.wallet.test");
   await page.getByText("alice@new.wallet.test").waitFor();
   await pressSend(page);
   await page.locator(".invoice-view").waitFor();

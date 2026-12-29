@@ -279,7 +279,7 @@ test("doesn't pay a Zap that the person backed out of", async () => {
   await page.getByRole("radio", { name: "10,000 sats", exact: true }).check();
   await page.getByRole("button", { name: "Send 10,000 sats" }).click();
   await page.getByText("Getting an invoice...").waitFor();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "See received Zaps" }).click();
   await page.waitForTimeout(2000);
   assert.equal(w.orders.length, 0);
   assert.equal(await page.evaluate(() => "paid" in window), false);
@@ -510,7 +510,20 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
   await page.getByRole("button", { name: "Send 100 sats" }).waitFor();
   await page.keyboard.press("ArrowLeft");
   await page.getByRole("button", { name: "Send 1 sat" }).waitFor();
-  await page.keyboard.press("Tab");
+
+  // The way to the list is the last thing in the form. What was entered is still there afterwards.
+  for (const name of ["zap-button wide", "wide list-button"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), name);
+  }
+  assert.equal(await page.locator(".back-button").isVisible(), false);
+  await page.keyboard.press("Enter");
+  await page.locator(".dialog-list .card").waitFor();
+  assert.equal(await focused(), "cards dialog-list");
+  await page.locator(".footer .zap-button").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(), "amount");
+  await page.getByRole("button", { name: "Send 1 sat" }).focus();
   await page.keyboard.press("Enter");
   await page.getByText("Waiting for the payment...").waitFor();
   await page.keyboard.press("Tab");
@@ -834,7 +847,7 @@ test("looks for the post again after it wasn't found", async () => {
   await page.locator(".footer .zap-button").click();
   await page.getByText("Couldn't find the post").waitFor();
   w.publish(ONE, late);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "See received Zaps" }).click();
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await page.getByText("Couldn't find the post").count(), 0);
@@ -1214,7 +1227,7 @@ test("doesn't load received Zaps while opening directly to send, until the list 
   });
   await page.waitForTimeout(200);
   assert.equal(w.asked.some(({ filters }) => filters.some((f) => f.kinds?.includes(9735))), false);
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .card").waitFor();
   assert.equal(await page.locator(".dialog-list .card").count(), 1);
   assert.equal(await text(page, ".dialog-list .amount .number"), "100");

@@ -155,6 +155,7 @@ export class ZapDialog implements ZapDialogHandle {
       allowExtension: !this.#signer,
       logIn: login ? () => login.open((this.#loggingIn = new AbortController()).signal) : undefined,
       onSubmit: (request) => this.#requestZap(request),
+      onList: () => this.#leave("list"),
       about: this.#describe(options.heading, about, recipient !== undefined),
     });
     const getPublicKey = options.signer?.getPublicKey;
@@ -285,13 +286,7 @@ export class ZapDialog implements ZapDialogHandle {
 
     const { signal } = this.#abort;
     closeButton.addEventListener("click", () => this.close());
-    this.#back.addEventListener("click", () => {
-      this.#attempt++;
-      this.#signing?.abort();
-      this.#loggingIn?.abort();
-      this.#show(this.#views.invoice.hidden ? "list" : "send");
-      this.#focus();
-    });
+    this.#back.addEventListener("click", () => this.#leave("send"));
     this.#zapButton.addEventListener("click", () => {
       if (this.#recipient.retry()) this.#send.clearError();
       this.#show("send");
@@ -323,6 +318,15 @@ export class ZapDialog implements ZapDialogHandle {
     return dialog;
   }
 
+  /** Goes to another view, and gives up what was on its way. */
+  #leave(view: View): void {
+    this.#attempt++;
+    this.#signing?.abort();
+    this.#loggingIn?.abort();
+    this.#show(view);
+    this.#focus();
+  }
+
   #show(view: View): void {
     for (const [name, element] of Object.entries(this.#views)) element.hidden = name !== view;
     for (const [name, { below }] of Object.entries(this.#headings)) below.hidden = name !== view;
@@ -330,7 +334,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#title.textContent = title;
     this.#title.className = `dialog-title${isHidden ? " said" : ""}`;
     this.#dialog.classList.toggle("is-list", view === "list");
-    this.#back.hidden = view === "list";
+    this.#back.hidden = view !== "invoice";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
     if (view === "list" && this.#dialog.open) this.#startList();

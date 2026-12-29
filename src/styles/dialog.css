@@ -163,6 +163,19 @@ header {
   font-size: 17px;
 }
 
+.list-button {
+  min-height: 46px;
+  margin-top: -4px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--edge);
+  font-size: 15px;
+  font-weight: 700;
+
+  &:hover {
+    background: var(--field);
+  }
+}
+
 .secondary-button {
   min-height: 46px;
   padding: 8px 14px;

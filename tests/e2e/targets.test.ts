@@ -153,7 +153,7 @@ test("follows changes to the element, and takes its text for the button", async 
   await page.locator("any-zap .card").waitFor({ state: "detached" });
   await page.locator(".zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .card").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -276,7 +276,7 @@ test("says why a relay or page has nobody to zap", async () => {
     await page.locator(".zap-button").click();
     await page.locator(".error").getByText(message).waitFor();
     assert.ok(await page.locator(".send-view .zap-button").isDisabled());
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "See received Zaps" }).click();
     await page.locator(".dialog-list").getByText(message).waitFor();
     await page.context().close();
   }
