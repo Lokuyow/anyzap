@@ -85,7 +85,7 @@ export class SenderLine {
     if (!pubkey || signal.aborted) return;
     this.#isLoading = true;
     this.#unwatch = profiles.watch(pubkey, () => this.#render());
-    void profiles.load(pubkey, relays).then(() => {
+    void profiles.load(pubkey, relays, { fast: true, preferRelays: relays.length > 0 }).then(() => {
       if (pubkey !== this.#pubkey) return;
       this.#isLoading = false;
       this.#render();

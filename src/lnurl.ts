@@ -1,5 +1,6 @@
 import { bech32, hex } from "@scure/base";
-import { LNURL_TIMEOUT_MS } from "./config.ts";
+import type { PersistentCache } from "./cache.ts";
+import { LNURL_TIMEOUT_MS, PROFILE_CACHE_TTL_MS } from "./config.ts";
 import type { Profile } from "./profiles.ts";
 import { shortenMiddle } from "./text.ts";
 import type { NostrEvent } from "./types.ts";
@@ -102,14 +103,49 @@ export const encodeLnurl = (url: string): string =>
 
 const PROVIDER_LIFETIME_MS = 5 * 60 * 1000;
 const providers = new Map<string, { provider: Promise<ZapProvider>; expiresAt: number }>();
+const resolvedProviders = new Map<string, { provider: ZapProvider; expiresAt: number }>();
+
+/** Returns a cached ZapProvider synchronously when one is fresh in memory or persistent cache. */
+export function getCachedProvider(endpoint: { url: string; label: string }, cache?: PersistentCache): ZapProvider | undefined {
+  const known = resolvedProviders.get(endpoint.url);
+  if (known && known.expiresAt > Date.now()) return known.provider;
+  const cached = cache?.getProvider(endpoint.url, PROFILE_CACHE_TTL_MS);
+  if (cached) {
+    resolvedProviders.set(endpoint.url, { provider: cached, expiresAt: Date.now() + PROVIDER_LIFETIME_MS });
+  }
+  return cached;
+}
 
 /** Asks a Lightning address server how to zap. An answer is used again for a few minutes. */
-export function findProvider(endpoint: { url: string; label: string }): Promise<ZapProvider> {
-  const known = providers.get(endpoint.url);
-  if (known && known.expiresAt > Date.now()) return known.provider;
+export function findProvider(
+  endpoint: { url: string; label: string },
+  options: { force?: boolean; cache?: PersistentCache } = {},
+): Promise<ZapProvider> {
+  const { force = false, cache } = options;
+  if (!force) {
+    const known = providers.get(endpoint.url);
+    if (known && known.expiresAt > Date.now()) return known.provider;
+    const cached = cache?.getProvider(endpoint.url, PROFILE_CACHE_TTL_MS);
+    if (cached) {
+      const promise = Promise.resolve(cached);
+      const expiresAt = Date.now() + PROVIDER_LIFETIME_MS;
+      providers.set(endpoint.url, { provider: promise, expiresAt });
+      resolvedProviders.set(endpoint.url, { provider: cached, expiresAt });
+      return promise;
+    }
+  }
   const provider = fetchProvider(endpoint);
-  providers.set(endpoint.url, { provider, expiresAt: Date.now() + PROVIDER_LIFETIME_MS });
-  provider.catch(() => providers.delete(endpoint.url));
+  const expiresAt = Date.now() + PROVIDER_LIFETIME_MS;
+  providers.set(endpoint.url, { provider, expiresAt });
+  provider.then(
+    (value) => {
+      resolvedProviders.set(endpoint.url, { provider: value, expiresAt: Date.now() + PROVIDER_LIFETIME_MS });
+      cache?.setProvider(endpoint.url, value);
+    },
+    () => {
+      if (providers.get(endpoint.url)?.provider === provider) providers.delete(endpoint.url);
+    },
+  );
   return provider;
 }
 

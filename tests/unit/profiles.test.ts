@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PROFILE_RELAYS } from "../../src/config.ts";
 import { parseProfile, ProfileStore, readRelays, supersedes, writeRelays } from "../../src/profiles.ts";
+import type { NostrEvent } from "../../src/types.ts";
 import { person, profileEvent, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
@@ -120,6 +121,82 @@ test("reads a list as NIP-65 says: without a mark it is for both", () => {
   assert.equal(readRelays(sign(person(), { kind: 10002, tags: many })).length, 4);
 });
 
+test("fast lookup skips write relays once kind 0 is found, settles early, and falls back when missing", async () => {
+  const alice = person();
+  const bob = person();
+  const aliceHome = "wss://alice-home.example.com";
+  const bobHome = "wss://bob-home.example.com";
+  const { client, requests } = fakeClient({
+    [fast]: {
+      events: [
+        profileEvent(alice, { name: "Alice" }, 1000),
+        sign(alice, { kind: 10002, tags: [["r", aliceHome, "write"]] }),
+        sign(bob, { kind: 10002, tags: [["r", bobHome, "write"]] }),
+      ],
+    },
+    [slow]: { events: [profileEvent(alice, { name: "Alice newer" }, 2000)], delayMs: 1200 },
+    [aliceHome]: { events: [profileEvent(alice, { name: "Alice home" }, 3000)] },
+    [bobHome]: { events: [profileEvent(bob, { name: "Bob home" }, 1000)] },
+  });
+  const store = new ProfileStore(client);
+  const startedAt = Date.now();
+  await store.load(alice.pubkey, [], { fast: true });
+  assert.ok(Date.now() - startedAt < 900);
+  assert.equal(store.get(alice.pubkey)?.name, "Alice");
+  assert.ok(!requests.some(({ relay }) => relay === aliceHome));
+
+  // Missing kind 0 still falls back to write relays even with fast: true.
+  await store.load(bob.pubkey, [], { fast: true });
+  assert.equal(store.get(bob.pubkey)?.name, "Bob home");
+  assert.ok(requests.some(({ relay }) => relay === bobHome));
+});
+
+test("preferRelays stops at passed relays for fast lookups and falls back when missing or thorough", async () => {
+  const alice = person();
+  const bob = person();
+  const own = "wss://own.example.com";
+  const { client, requests } = fakeClient({
+    [own]: { events: [profileEvent(alice, { name: "Alice own" }, 1000)] },
+    [fast]: { events: [profileEvent(alice, { name: "Alice newer" }, 2000), profileEvent(bob, { name: "Bob profile" }, 1000)] },
+  });
+  const store = new ProfileStore(client);
+
+  await store.load(alice.pubkey, [own], { fast: true, preferRelays: true });
+  assert.equal(store.get(alice.pubkey)?.name, "Alice own");
+  assert.ok(!requests.some(({ relay }) => PROFILE_RELAYS.includes(relay)));
+
+  await store.load(bob.pubkey, [own], { fast: true, preferRelays: true });
+  assert.equal(store.get(bob.pubkey)?.name, "Bob profile");
+  assert.ok(requests.some(({ relay }) => relay === fast));
+
+  await store.load(alice.pubkey, [own], { force: true, preferRelays: true });
+  assert.equal(store.get(alice.pubkey)?.name, "Alice newer");
+});
+
+test("hydrates cached profiles and relay lists across ProfileStore instances", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  const alice = person();
+  const list = sign(alice, { kind: 10002, tags: [["r", "wss://in.test", "read"]] });
+  const first = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "Alice" }, 1000), list] } });
+  const store1 = new ProfileStore(first.client, new PersistentCache(storage));
+  await store1.load(alice.pubkey, []);
+
+  const second = fakeClient({});
+  const store2 = new ProfileStore(second.client, new PersistentCache(storage));
+  const seenLists: string[][] = [];
+  store2.watchRelayList(alice.pubkey, (event) => seenLists.push(readRelays(event)));
+  assert.equal(store2.get(alice.pubkey)?.name, "Alice");
+  assert.deepEqual(seenLists, [["wss://in.test"]]);
+  await store2.load(alice.pubkey, []);
+  assert.equal(second.requests.length, 0);
+});
+
 test("accepts a verified externally supplied profile and rejects invalid or wrong-kind events", async () => {
   const alice = person();
   const { client } = fakeClient({
@@ -140,4 +217,57 @@ test("accepts a verified externally supplied profile and rejects invalid or wron
   // A newer event from a relay supersedes the supplied profile.
   await store.load(alice.pubkey, [], { force: true });
   assert.equal(store.get(alice.pubkey)?.name, "fresh");
+});
+
+test("the newer one wins between a cached profile and one that the page supplies", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  const alice = person();
+  const { client } = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "cached" }, 2000)] } });
+  await new ProfileStore(client, new PersistentCache(storage)).load(alice.pubkey);
+  for (const [created_at, expected] of [[1000, "cached"], [3000, "supplied"]] as const) {
+    const store = new ProfileStore(client, new PersistentCache(storage));
+    store.offer(profileEvent(alice, { name: "supplied" }, created_at));
+    assert.equal(store.get(alice.pubkey)?.name, expected);
+  }
+});
+
+test("a saved profile gets no newer when no relay sends it", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const alice = person();
+  const cachedAt = Date.now() - 60_000;
+  const saved = { profile: { id: "aa", createdAt: 1000, value: { name: "Saved" } }, thorough: true, cachedAt };
+  const answers: Array<[Record<string, { events: NostrEvent[] }>, boolean]> = [
+    [{}, false],
+    // An answer without the profile is no better than none.
+    [{ [fast]: { events: [] } }, false],
+    [{ [fast]: { events: [profileEvent(alice, { name: "Older" }, 500)] } }, true],
+  ];
+  for (const [relays, isFound] of answers) {
+    const cache = new PersistentCache(undefined);
+    cache.setProfile(alice.pubkey, saved);
+    const store = new ProfileStore(fakeClient(relays).client, cache);
+    assert.equal(await store.load(alice.pubkey, [], { force: true }), isFound);
+    // It can be shown all the same.
+    assert.equal(store.get(alice.pubkey)?.name, "Saved");
+    assert.equal(cache.getProfile(alice.pubkey)!.cachedAt > cachedAt, isFound);
+  }
+});
+
+test("doesn't ask again at once for a profile that no relay has", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [] } });
+  const store = new ProfileStore(client);
+  assert.equal(await store.load(alice.pubkey), false);
+  const count = requests.length;
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(await store.load(alice.pubkey, [], { fast: true }), false);
+  assert.equal(requests.length, count);
+  assert.equal(await store.load(alice.pubkey, [], { force: true }), false);
+  assert.ok(requests.length > count);
 });

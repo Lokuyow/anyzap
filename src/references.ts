@@ -1,5 +1,6 @@
 import { naddrEncode, neventEncode } from "nostr-tools/nip19";
-import { RELAY_TIMEOUT_MS } from "./config.ts";
+import type { PersistentCache } from "./cache.ts";
+import { PROFILE_CACHE_TTL_MS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { supersedes } from "./profiles.ts";
 import type { RelayClient } from "./relay.ts";
 import { externalOf } from "./target.ts";
@@ -18,14 +19,17 @@ const MAX_EXCERPT_LENGTH = 300;
 /** Looks up the events that were zapped, several at a time. */
 export class ReferenceLoader {
   readonly #client: RelayClient;
+  readonly #cache: PersistentCache | undefined;
   #relays: string[];
   readonly #signal: AbortSignal;
   readonly #newest = new Map<string, NostrEvent>();
+  readonly #cached = new Set<string>();
   readonly #listeners = new Map<string, Array<(reference: Reference) => void>>();
   readonly #queue = new Set<string>();
 
-  constructor(client: RelayClient, relays: string[], signal: AbortSignal) {
+  constructor(client: RelayClient, relays: string[], signal: AbortSignal, cache?: PersistentCache) {
     this.#client = client;
+    this.#cache = cache;
     this.#relays = relays;
     this.#signal = signal;
   }
@@ -42,9 +46,19 @@ export class ReferenceLoader {
       listeners.push(listener);
       const known = this.#newest.get(key);
       if (known) listener(toReference(known));
+      else if (this.#cached.has(key)) {
+        const hit = this.#cache?.getReference(key, PROFILE_CACHE_TTL_MS);
+        if (hit) listener({ text: hit.text, url: hit.url });
+      }
       return;
     }
     this.#listeners.set(key, [listener]);
+    const hit = this.#cache?.getReference(key, PROFILE_CACHE_TTL_MS);
+    if (hit) {
+      this.#cached.add(key);
+      listener({ text: hit.text, url: hit.url });
+      return;
+    }
     if (this.#queue.size === 0) setTimeout(() => this.#flush(), BATCH_DELAY_MS);
     this.#queue.add(key);
   }
@@ -54,7 +68,9 @@ export class ReferenceLoader {
     const added = relays.filter((relay) => !this.#relays.includes(relay));
     if (added.length === 0 || this.#signal.aborted) return;
     this.#relays = [...this.#relays, ...added];
-    const missing = [...this.#listeners.keys()].filter((key) => !this.#newest.has(key) && !this.#queue.has(key));
+    const missing = [...this.#listeners.keys()].filter(
+      (key) => !this.#newest.has(key) && !this.#cached.has(key) && !this.#queue.has(key),
+    );
     this.#request(missing, added);
   }
 
@@ -86,7 +102,9 @@ export class ReferenceLoader {
   #offer(key: string, event: NostrEvent): void {
     if (this.#signal.aborted || !supersedes(event, this.#newest.get(key))) return;
     this.#newest.set(key, event);
-    for (const listener of this.#listeners.get(key) ?? []) listener(toReference(event));
+    const ref = toReference(event);
+    this.#cache?.setReference(key, { ...ref, id: event.id, createdAt: event.created_at });
+    for (const listener of this.#listeners.get(key) ?? []) listener(ref);
   }
 }
 

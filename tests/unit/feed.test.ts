@@ -130,3 +130,124 @@ test("goes on with the other relays when some stop answering, but not when all d
   for (const { created_at } of usual!.events) assert.ok(seen.includes(created_at), String(created_at));
   assert.equal(new Set(seen).size, seen.length);
 });
+
+test("seeds a done feed without querying relays and catches up uncovered relays", async () => {
+  const events = [zapAt(300), zapAt(200), zapAt(100)];
+  const first = fakeClient({ "wss://a.test": { events } });
+  const initial: import("../../src/zap.ts").ZapReceipt[] = [];
+  const feed1 = new ZapFeed(first.client, target, ["wss://a.test"], (r) => initial.push(r));
+  assert.equal(await feed1.loadMore(), "end");
+  const snap = feed1.snapshot()!;
+  assert.equal(snap.isDone, true);
+  assert.equal(snap.receipts.length, 3);
+  assert.deepEqual(snap.relays, ["wss://a.test"]);
+
+  const extra = zapAt(250);
+  const second = fakeClient({ "wss://a.test": { events }, "wss://b.test": { events: [extra] } });
+  const seen: string[] = [];
+  const feed2 = new ZapFeed(second.client, target, ["wss://a.test"], (r) => seen.push(r.id), { ...snap, cachedAt: Date.now() });
+  assert.equal(await feed2.loadMore(), "end");
+  assert.equal(second.requests.length, 0);
+
+  // Adding a relay that was not in seed fetches from it.
+  assert.equal(feed2.addRelays(["wss://b.test"]), true);
+  assert.equal(await feed2.loadMore(), "end");
+  assert.deepEqual(seen, [extra.id]);
+});
+
+test("snapshot trims beyond PAGE_SIZE and continues without gaps from a seed", async () => {
+  const all = Array.from({ length: PAGE_SIZE * 2 + 3 }, (_, index) => zapAt(2000 - index * 10));
+  const { client, requests } = fakeClient({ "wss://a.test": { events: all } });
+  const seen1: string[] = [];
+  const feed1 = new ZapFeed(client, target, ["wss://a.test"], (r) => seen1.push(r.id));
+  assert.equal(await feed1.loadMore(), "more");
+  assert.equal(await feed1.loadMore(), "more");
+  const snap = feed1.snapshot()!;
+  assert.equal(snap.receipts.length, PAGE_SIZE);
+  assert.equal(snap.isDone, false);
+  assert.equal(snap.until, all[PAGE_SIZE - 1]!.created_at);
+
+  requests.length = 0;
+  const rest: string[] = [];
+  const feed2 = new ZapFeed(client, target, ["wss://a.test"], (r) => rest.push(r.id), { ...snap, cachedAt: Date.now() });
+  while ((await feed2.loadMore()) === "more");
+  const combined = [...snap.receipts.map((r) => r.id), ...rest];
+  assert.equal(new Set(combined).size, all.length);
+  assert.deepEqual([...combined].sort(), all.map(({ id }) => id).sort());
+  assert.equal(requests[0]!.filter.until, snap.until);
+});
+
+test("a snapshot goes no further than every relay has been read", async () => {
+  // The newest page of this relay is full, but half of it can't be used, so it doesn't reach far.
+  const broken = Array.from({ length: PAGE_SIZE / 2 }, (_, index) =>
+    sign(wallet, { kind: 9735, tags: [["p", alice.pubkey]], created_at: 3000 - index }),
+  );
+  const busy = [...broken, ...Array.from({ length: PAGE_SIZE }, (_, index) => zapAt(2900 - index))];
+  const sparse = Array.from({ length: PAGE_SIZE }, (_, index) => zapAt(2800 - index * 10));
+  const relays = { "wss://busy.test": { events: busy }, "wss://sparse.test": { events: sparse } };
+  const { client } = fakeClient(relays);
+  const feed = new ZapFeed(client, target, ["wss://busy.test"], () => {});
+  feed.addRelays(["wss://sparse.test"]);
+  assert.equal(await feed.loadMore(), "more");
+  const snap = feed.snapshot()!;
+
+  const rest: string[] = [];
+  const next = new ZapFeed(client, target, Object.keys(relays), ({ id }) => rest.push(id), { ...snap, cachedAt: Date.now() });
+  while ((await next.loadMore()) === "more");
+  const all = [...busy.slice(broken.length), ...sparse].map(({ id }) => id).sort();
+  assert.deepEqual([...snap.receipts.map(({ id }) => id), ...rest].sort(), all);
+});
+
+test("a snapshot is as old as what was read from the relays, not as the last answer", async () => {
+  const relays: Record<string, { events: NostrEvent[]; delayMs?: number }> = {
+    "wss://a.test": { events: Array.from({ length: PAGE_SIZE + 5 }, (_, index) => zapAt(2000 - index)) },
+  };
+  const { client } = fakeClient(relays);
+  const first = new ZapFeed(client, target, ["wss://a.test"], () => {});
+  assert.equal(await first.loadMore(), "more");
+  const snap = first.snapshot()!;
+  assert.ok(Date.now() - snap.cachedAt < 1000);
+
+  // An older page says nothing about newer Zaps, and nor does a relay that is gone.
+  for (const isGone of [false, true]) {
+    if (isGone) delete relays["wss://a.test"];
+    const next = new ZapFeed(client, target, ["wss://a.test"], () => {}, { ...snap, cachedAt: 5000 });
+    assert.equal(next.snapshot()!.cachedAt, 5000);
+    assert.equal(await next.loadMore(), isGone ? "unreachable" : "end");
+    assert.equal(next.snapshot()!.cachedAt, 5000);
+  }
+});
+
+test("a snapshot names only the relays that answered, so that the others are read from the start later", async () => {
+  const [a, b, c] = ["wss://a.test", "wss://b.test", "wss://c.test"] as const;
+  const relays: Record<string, { events: NostrEvent[] }> = { [a]: { events: [zapAt(300)] } };
+  const { client } = fakeClient(relays);
+  const first = new ZapFeed(client, target, [a, b], () => {});
+  first.addRelays([c]);
+  assert.equal(await first.loadMore(), "end");
+  const snap = first.snapshot()!;
+  assert.deepEqual([snap.relays, snap.isPartial], [[a], true]);
+
+  const missed = [zapAt(200), zapAt(100)];
+  relays[b] = { events: [missed[0]!] };
+  relays[c] = { events: [missed[1]!] };
+  const seen: string[] = [];
+  const next = new ZapFeed(client, target, [a, b], ({ id }) => seen.push(id), snap);
+  next.addRelays([c]);
+  assert.equal(await next.loadMore(), "end");
+  assert.deepEqual(seen.sort(), missed.map(({ id }) => id).sort());
+  assert.deepEqual([next.snapshot()!.relays.sort(), next.snapshot()!.isPartial], [[a, b, c], false]);
+});
+
+test("a relay that stops answering halfway is no longer named", async () => {
+  const [a, b] = ["wss://a.test", "wss://b.test"] as const;
+  const many = (from: number) => Array.from({ length: PAGE_SIZE * 2 }, (_, index) => zapAt(from - index * 2));
+  const relays: Record<string, { events: NostrEvent[] }> = { [a]: { events: many(3000) }, [b]: { events: many(3001) } };
+  const { client } = fakeClient(relays);
+  const feed = new ZapFeed(client, target, [a, b], () => {});
+  assert.equal(await feed.loadMore(), "more");
+  assert.deepEqual(feed.snapshot()!.relays, [a, b]);
+  delete relays[b];
+  await feed.loadMore();
+  assert.deepEqual([feed.snapshot()!.relays, feed.snapshot()!.isPartial], [[a], true]);
+});

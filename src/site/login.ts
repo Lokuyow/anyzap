@@ -54,7 +54,7 @@ export class LoginButton {
         setAvatar(this.#picture, picture);
         this.#render();
       });
-      void profiles.load(pubkey);
+      void profiles.load(pubkey, [], { fast: true });
     }
     this.#render();
   }

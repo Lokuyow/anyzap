@@ -1,4 +1,5 @@
 import { verifyEvent } from "nostr-tools/pure";
+import type { PersistentCache } from "./cache.ts";
 import { ADDRESS_TIMEOUT_MS, ADMIN_TIMEOUT_MS, DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { findProvider, payEndpoint, ZapError, type ZapProvider } from "./lnurl.ts";
 import { findRelayList, supersedes, writeRelays, type Profile, type ProfileStore } from "./profiles.ts";
@@ -33,15 +34,22 @@ export interface RecipientListener {
 interface RecipientParams {
   client: RelayClient;
   profiles: ProfileStore;
+  cache?: PersistentCache;
   target: Promise<Target>;
   /** Pre-fetched signed event for an event or address target. Verified before use. */
   event?: NostrEvent;
+  /** The id of the profile that the page supplied, if its signature is valid. */
+  profileId?: string;
   /** Who receives the Zap, if the page says so. */
   pubkey?: string;
   /** The relays that the page names, if it names any. */
   relays: string[];
   /** Look the profile up anew, even if that was done a moment ago. */
   force: boolean;
+  /** Use lighter profile lookup when only displaying receipts. */
+  fast?: boolean;
+  /** Ask `relays` before PROFILE_RELAYS when loading the profile. */
+  preferRelays?: boolean;
   listener: RecipientListener;
   signal: AbortSignal;
 }
@@ -151,7 +159,18 @@ export class Recipient {
       profiles.watchRelayList(pubkey, (list) => this.#listener.onRelayList?.(list, pubkey)),
     ];
     this.#unwatch = () => watches.forEach((unwatch) => unwatch());
-    await Promise.all([lookup, profiles.load(pubkey, profileRelays, { force })]);
+    const [, isCurrent] = await Promise.all([
+      lookup,
+      profiles.load(pubkey, profileRelays, { force, fast: this.#params.fast, preferRelays: this.#params.preferRelays }),
+    ]);
+    // A profile saved earlier may name a wallet that its owner has left. It can be shown, but it isn't
+    // paid unless a relay still has a profile of theirs, or the page supplied this very one.
+    const isSupplied = this.#params.profileId !== undefined && profiles.idOf(pubkey) === this.#params.profileId;
+    if (force && !isCurrent && !isSupplied) {
+      this.#endpointUrl = undefined;
+      this.#provider = undefined;
+      throw new ZapError("noProfile");
+    }
     if (!this.#profile) throw new ZapError("noProfile");
     if (!payEndpoint(this.#profile)) throw new ZapError("noAddress");
     return pubkey;
@@ -172,7 +191,7 @@ export class Recipient {
     this.#listener.onProvider(undefined, pubkey);
     if (!endpoint) return;
 
-    const provider = findProvider(endpoint);
+    const provider = findProvider(endpoint, { force: this.#params.force, cache: this.#params.cache });
     this.#provider = provider;
     provider.then(
       (value) => {
