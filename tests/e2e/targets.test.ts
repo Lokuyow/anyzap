@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { naddrEncode, neventEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
+import type { EventTemplate } from "../../src/types.ts";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { assertNothingCutOff, launch, World } from "./harness.ts";
 
@@ -387,6 +388,37 @@ test("retries with a strict address when an unknown wallet silently returns a pl
     [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
     [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
   ]);
+});
+
+test("asks a signer of the app's own again when a wallet needs the strict address", async () => {
+  const w = new World(wallet, {
+    [ONE]: { events: [] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@strict.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, "");
+  await page.exposeFunction("signAsBob", (event: EventTemplate) => sign(bob, event));
+  await page.evaluate(
+    ({ to, relay }) => {
+      const { anyzap, signAsBob } = window as unknown as {
+        anyzap: { openZapDialog(options: object): void };
+        signAsBob(event: object): Promise<object>;
+      };
+      anyzap.openZapDialog({ target: "wss://relay.test", to, relays: [relay], signer: { signEvent: signAsBob } });
+    },
+    { to: npub, relay: ONE },
+  );
+  await page.getByText("alice@strict.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(w.orders.map(({ request }) => request.pubkey), [bob.pubkey, bob.pubkey]);
+  assert.deepEqual(targetTags(w).map((tags) => tags[1]), [["a", RELAY], ["a", `39735:${alice.pubkey}:wss//relay.test`]]);
 });
 
 test("refuses a plain invoice and does not cache strict mode when retry also returns a plain invoice", async () => {

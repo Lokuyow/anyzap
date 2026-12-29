@@ -19,7 +19,7 @@ import { themeOf } from "../theme.ts";
 import { explain, pickLanguage, textFor, type Text } from "../text.ts";
 import type { NostrEvent } from "../types.ts";
 import { describeTarget, parseNpub, resolveTarget } from "../target.ts";
-import { buildZapRequest, signAnonymously, signAsSender, type ZapReceipt } from "../zap.ts";
+import { buildZapRequest, signAnonymously, signAsSender, type SignerAccount, type ZapReceipt } from "../zap.ts";
 import { arrowLeft, bolt, cross } from "./icons.ts";
 import { InvoiceView } from "./invoice-view.ts";
 import { ListView } from "./list-view.ts";
@@ -27,6 +27,8 @@ import { SendView, type SendRequest } from "./send-view.ts";
 
 type View = ZapDialogView | "invoice";
 type About = ReturnType<typeof describeTarget>;
+
+const HEX_KEY = /^[0-9a-f]{64}$/i;
 
 export interface DialogContext {
   /** Where the widget or button is in the page. The dialog takes the light or dark look from there. */
@@ -60,6 +62,8 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #list: ListView;
   readonly #send: SendView;
   readonly #invoice: InvoiceView;
+  readonly #signer: SignerAccount | undefined;
+  readonly #useLogin: boolean;
   /** The invoice whose receipt we are waiting for. */
   #pending: { bolt11: string; providerKey: string; recipient: string } | undefined;
   readonly #extensionTimer: ReturnType<typeof setInterval>;
@@ -76,14 +80,22 @@ export class ZapDialog implements ZapDialogHandle {
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const recipient = options.to ? parseNpub(options.to) : undefined;
     const about = describeTarget(options.target);
+    const signerPubkey = options.signer?.pubkey;
+    if (signerPubkey !== undefined && !HEX_KEY.test(signerPubkey)) {
+      throw new Error("Invalid signer pubkey");
+    }
     const { client, profiles } = sharedStores();
     const { signal } = this.#abort;
     const language = pickLanguage(options.lang);
     const text = (this.#text = textFor(language));
     const theme = options.theme ?? themeOf(place);
     current?.close();
-    const login = sharedLogin();
-    login.look = { language, theme };
+    this.#signer = options.signer
+      ? { pubkey: signerPubkey?.toLowerCase(), signEvent: (template) => options.signer!.signEvent(template) }
+      : undefined;
+    this.#useLogin = !this.#signer && options.login !== false;
+    const login = this.#useLogin ? sharedLogin() : undefined;
+    if (login) login.look = { language, theme };
     const target = resolveTarget(options.target, recipient);
     const configured = cleanRelays(options.relays ?? []);
     this.#relays = configured.length > 0 ? configured : DEFAULT_RELAYS;
@@ -113,10 +125,26 @@ export class ZapDialog implements ZapDialogHandle {
       profiles,
       relays: configured,
       signal,
-      about: this.#describe(options.heading, about, recipient !== undefined),
-      logIn: () => login.open((this.#loggingIn = new AbortController()).signal),
+      account: () => this.#account(),
+      allowExtension: !this.#signer,
+      logIn: login ? () => login.open((this.#loggingIn = new AbortController()).signal) : undefined,
       onSubmit: (request) => this.#requestZap(request),
+      about: this.#describe(options.heading, about, recipient !== undefined),
     });
+    const getPublicKey = options.signer?.getPublicKey;
+    if (this.#signer && !this.#signer.pubkey && getPublicKey) {
+      const signer = this.#signer;
+      void Promise.resolve()
+        .then(() => getPublicKey.call(options.signer))
+        .then(
+          (key) => {
+            if (signal.aborted || signer.pubkey || typeof key !== "string" || !HEX_KEY.test(key)) return;
+            signer.pubkey = key.toLowerCase();
+            this.#send.refresh();
+          },
+          () => {},
+        );
+    }
     if (recipient && about.type === "relay") this.#send.awaitCheck();
     this.#invoice = new InvoiceView(text, amountColors, () => {
       this.#show("list");
@@ -124,10 +152,12 @@ export class ZapDialog implements ZapDialogHandle {
       this.#announce(text.sent);
       this.#focus();
     });
+    if (options.profile && options.profile.kind === 0) profiles.offer(options.profile);
     this.#recipient = new Recipient({
       client,
       profiles,
       target,
+      event: options.event,
       pubkey: recipient,
       relays: configured,
       force: true,
@@ -174,7 +204,7 @@ export class ZapDialog implements ZapDialogHandle {
 
     this.#show(options.view ?? "send");
     this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
-    signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
+    if (this.#useLogin) signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
     current = this;
     document.body.append(this.#host);
     this.#dialog.showModal();
@@ -294,10 +324,14 @@ export class ZapDialog implements ZapDialogHandle {
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
   }
 
+  #account(): SignerAccount | undefined {
+    return this.#signer ?? (this.#useLogin ? currentAccount() : undefined);
+  }
+
   async #requestZap({ msats, comment, anonymous }: SendRequest): Promise<void> {
     const attempt = ++this.#attempt;
     this.#loggingIn?.abort();
-    const account = currentAccount();
+    const account = this.#account();
     const abandoned = () => attempt !== this.#attempt || this.#abort.signal.aborted;
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
@@ -316,15 +350,19 @@ export class ZapDialog implements ZapDialogHandle {
           lnurl: provider.lnurl,
         });
         // Somebody else, or nobody, may be logged in since the button was pressed.
-        if (!anonymous && currentAccount()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
+        if (!anonymous && !this.#signer && this.#account()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
         let request: NostrEvent | undefined;
         if (anonymous) request = signAnonymously(template);
         else {
-          this.#send.showProgress(account?.waiting());
+          this.#send.showProgress(account?.waiting?.());
           const { signal } = (this.#signing = new AbortController());
           const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
           request = await Promise.race([signAsSender(template, account, signal), left]);
           if (request && !account) this.#send.showExtension(request.pubkey);
+          if (request && this.#signer && !this.#signer.pubkey) {
+            this.#signer.pubkey = request.pubkey;
+            this.#send.refresh();
+          }
         }
         if (!request || abandoned()) return undefined;
         this.#send.showProgress(undefined);

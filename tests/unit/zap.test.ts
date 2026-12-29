@@ -154,6 +154,18 @@ test("refuses what an extension changed, and never falls back to anonymous by it
   await assert.rejects(signAsSender(template, undefined, signal), { code: "notSigned" });
 });
 
+test("validates host-supplied signer accounts with or without pubkey", async () => {
+  const template = { kind: 9734, created_at: 1, content: "hello", tags: [["amount", "1000"]] };
+  const { signal } = new AbortController();
+  const withoutPubkey = { signEvent: async () => sign(bob, template) };
+  assert.equal((await signAsSender(template, withoutPubkey, signal)).pubkey, bob.pubkey);
+  const withPubkey = { pubkey: carol.pubkey, signEvent: async () => sign(carol, template) };
+  assert.equal((await signAsSender(template, withPubkey, signal)).pubkey, carol.pubkey);
+  await assert.rejects(signAsSender(template, { ...withPubkey, pubkey: bob.pubkey }, signal), { code: "notSigned" });
+  await assert.rejects(signAsSender(template, { signEvent: async () => ({}) as never }, signal), { code: "badSignature" });
+  await assert.rejects(signAsSender(template, { signEvent: async () => undefined as never }, signal), { code: "notSigned" });
+});
+
 test("finds the pay endpoint in lud16 or lud06", () => {
   assert.deepEqual(payEndpoint({ lud16: "Alice@wallet.test" }), {
     url: "https://wallet.test/.well-known/lnurlp/alice",

@@ -119,3 +119,25 @@ test("reads a list as NIP-65 says: without a mark it is for both", () => {
   const many = Array.from({ length: 20 }, (_, index) => ["r", `wss://r${index}.example.com`]);
   assert.equal(readRelays(sign(person(), { kind: 10002, tags: many })).length, 4);
 });
+
+test("accepts a verified externally supplied profile and rejects invalid or wrong-kind events", async () => {
+  const alice = person();
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "fresh" }, 3000)] },
+  });
+  const store = new ProfileStore(client);
+  assert.equal(store.offer(profileEvent(alice, { name: "cached", lud16: "cached@wallet.test" }, 1000)), true);
+  assert.equal(store.get(alice.pubkey)?.name, "cached");
+  // Older valid profile does not replace the cached one.
+  assert.equal(store.offer(profileEvent(alice, { name: "older" }, 500)), true);
+  assert.equal(store.get(alice.pubkey)?.name, "cached");
+  // Tampered, wrong-kind, and malformed events are rejected.
+  const tampered = { ...profileEvent(alice, { name: "fake" }, 2000), content: JSON.stringify({ name: "tampered" }) };
+  assert.equal(store.offer(tampered), false);
+  assert.equal(store.offer(sign(alice, { kind: 1, content: "not a profile" })), false);
+  assert.equal(store.offer({} as never), false);
+  assert.equal(store.get(alice.pubkey)?.name, "cached");
+  // A newer event from a relay supersedes the supplied profile.
+  await store.load(alice.pubkey, [], { force: true });
+  assert.equal(store.get(alice.pubkey)?.name, "fresh");
+});

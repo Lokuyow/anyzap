@@ -1,8 +1,14 @@
 import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools/pure";
-import type { Account } from "./account.ts";
 import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
+
+/** Someone who can sign a Zap request: a logged-in account or a client-provided signer. */
+export interface SignerAccount {
+  pubkey?: string;
+  signEvent(template: EventTemplate, signal: AbortSignal): Promise<NostrEvent>;
+  waiting?(): string | undefined;
+}
 
 /** Generous, because with a visitor whose clock is slow, every new receipt has a date in the future. */
 const MAX_CLOCK_ERROR_SECONDS = 24 * 60 * 60;
@@ -65,10 +71,10 @@ export function signAnonymously(template: EventTemplate): NostrEvent {
   return finalizeEvent({ ...template, tags: [...template.tags, ["anon"]] }, generateSecretKey());
 }
 
-/** Signs with the account that is logged in to the page, or else with the sender's NIP-07 extension. */
+/** Signs with the provided signer or logged-in account, or else with the sender's NIP-07 extension. */
 export async function signAsSender(
   template: EventTemplate,
-  account: Account | undefined,
+  account: SignerAccount | undefined,
   signal: AbortSignal,
 ): Promise<NostrEvent> {
   let signed: NostrEvent | undefined;
@@ -77,14 +83,20 @@ export async function signAsSender(
   } catch {
     // Most often the person declined.
   }
-  if (!signed) throw new ZapError("notSigned");
+  if (!signed || typeof signed !== "object") throw new ZapError("notSigned");
   const { id, pubkey, created_at, kind, tags, content, sig } = signed;
   const event = { id, pubkey, created_at, kind, tags, content, sig };
-  const unchanged =
-    kind === template.kind && content === template.content && JSON.stringify(tags) === JSON.stringify(template.tags);
-  if (!unchanged || !verifyEvent(event)) throw new ZapError("badSignature");
-  // The form named the account that is logged in.
-  if (account && pubkey !== account.pubkey) throw new ZapError("notSigned");
+  let valid = false;
+  try {
+    const unchanged =
+      kind === template.kind && content === template.content && JSON.stringify(tags) === JSON.stringify(template.tags);
+    valid = unchanged && verifyEvent(event);
+  } catch {
+    // Malformed event returned by the signer.
+  }
+  if (!valid) throw new ZapError("badSignature");
+  // The form named the account that is logged in or provided.
+  if (account?.pubkey && pubkey !== account.pubkey) throw new ZapError("notSigned");
   return event;
 }
 
