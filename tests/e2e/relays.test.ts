@@ -646,3 +646,20 @@ test("keeps a payment in the saved list when the page loads older Zaps afterward
   await cards.nth(4).waitFor();
   assert.deepEqual((await cards.locator(".amount .number").allInnerTexts()).slice(0, 2), ["1", "1,000"]);
 });
+
+test("shows the older Zaps of the row at once on the next visit, though only the list is still saved", async () => {
+  // Newer ones signed by a wallet that Alice has left fill the first page, and aren't shown in the page.
+  const left = person();
+  const others = Array.from({ length: 30 }, (_, index) => zap(1_000, { wallet: left, created_at: now() - 100 - index }));
+  const older = [1, 2, 3].map((index) => zap(index * 1_000_000, { created_at: now() - 10_000 - index }));
+  const w = world([LIST], { [DEFAULT]: { events: [...others, ...older] } });
+  const page = await w.page(browser, `<any-zap target="${npub}" show="row"></any-zap>`);
+  await page.locator("any-zap .chip").nth(2).waitFor();
+  await page.waitForTimeout(400);
+  await ageFeeds(page);
+  await page.evaluate(() => ["providers", "profiles"].forEach((name) => localStorage.removeItem(`anyzap:v2:${name}`)));
+  allDown(w, true);
+  await page.reload();
+  await page.locator("any-zap .chip").nth(2).waitFor({ timeout: 2000 });
+  assert.equal(await page.locator("any-zap .chip").count(), 3);
+});

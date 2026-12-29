@@ -271,3 +271,21 @@ test("doesn't ask again at once for a profile that no relay has", async () => {
   assert.equal(await store.load(alice.pubkey, [], { force: true }), false);
   assert.ok(requests.length > count);
 });
+
+test("saves a profile as it arrives, though another relay keeps the lookup going", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const alice = person();
+  const cache = new PersistentCache(undefined);
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "Alice" }, 1000)] },
+    [PROFILE_RELAYS[1]!]: { events: [], delayMs: 1000 },
+  });
+  let isDone = false;
+  const loading = new ProfileStore(client, cache).load(alice.pubkey).then(() => (isDone = true));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(isDone, false);
+  assert.equal(cache.getProfile(alice.pubkey)?.profile?.value.name, "Alice");
+  assert.equal(cache.getProfile(alice.pubkey)?.thorough, false);
+  await loading;
+  assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
+});

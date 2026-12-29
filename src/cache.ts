@@ -1,8 +1,8 @@
-import { PAGE_SIZE } from "./config.ts";
+import { PAGE_SIZE, ROW_ZAPS } from "./config.ts";
 import type { ZapProvider } from "./lnurl.ts";
 import type { Profile } from "./profiles.ts";
 import type { Filter } from "./types.ts";
-import type { ZapReceipt } from "./zap.ts";
+import type { Payee, ZapReceipt } from "./zap.ts";
 
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -26,6 +26,10 @@ export interface CachedFeed {
   /** Some relays didn't answer, so that Zaps can be missing. */
   isPartial?: boolean;
   recipient?: string;
+  /** Who the Zaps were checked against, so that they can be shown again before that is looked up. */
+  payee?: Payee;
+  /** Verified Zaps that the page showed and that are older than the newest `receipts`. */
+  shown?: ZapReceipt[];
   /** When the newest of them were read from the relays. */
   cachedAt: number;
 }
@@ -136,6 +140,11 @@ export class PersistentCache {
       cachedAt,
     };
     const map = this.#feedMap();
+    // Only the list in the page knows these, so whoever else saves the feed leaves them.
+    const payee = feed.payee ?? map.get(key)?.payee;
+    const shown = (feed.shown ?? map.get(key)?.shown ?? []).filter((old) => !receipts.some(({ id }) => id === old.id));
+    if (payee) entry.payee = payee;
+    if (shown.length > 0) entry.shown = shown.slice(0, ROW_ZAPS);
     map.set(key, entry);
     this.#save("feeds", map);
   }
@@ -384,6 +393,14 @@ function parseReceiptEntry(value: unknown): ZapReceipt | undefined {
   };
 }
 
+function parsePayee(value: unknown): Payee | undefined {
+  if (!isRecord(value)) return undefined;
+  const { pubkey, signer } = value;
+  if (typeof pubkey !== "string" || !HEX_KEY.test(pubkey)) return undefined;
+  if (typeof signer !== "string" || !HEX_KEY.test(signer)) return undefined;
+  return { pubkey, signer };
+}
+
 function parseFeedEntry(value: unknown): CachedFeed | undefined {
   if (!isRecord(value) || !isFiniteNumber(value.cachedAt) || typeof value.isDone !== "boolean") return undefined;
   if (!Array.isArray(value.receipts) || !Array.isArray(value.relays)) return undefined;
@@ -392,8 +409,14 @@ function parseFeedEntry(value: unknown): CachedFeed | undefined {
   if (receipts.length !== value.receipts.length) return undefined;
   if (value.until !== undefined && !isFiniteNumber(value.until)) return undefined;
   if (value.recipient !== undefined && typeof value.recipient !== "string") return undefined;
+  const shown = Array.isArray(value.shown)
+    ? value.shown.map(parseReceiptEntry).filter((item): item is ZapReceipt => item !== undefined)
+    : [];
+  const payee = parsePayee(value.payee);
   return {
     receipts,
+    ...(payee ? { payee } : {}),
+    ...(shown.length > 0 ? { shown } : {}),
     isDone: value.isDone,
     ...(value.until !== undefined ? { until: value.until } : {}),
     relays,

@@ -36,6 +36,9 @@ export const SETTLE_MS = 1500;
 /** Longest wait for a relay to answer. A relay that is still silent is skipped. */
 export const RELAY_TIMEOUT_MS = 8000;
 
+/** How long a full page of Zaps waits for more relays, once one has sent all it has. */
+export const STRAGGLER_MS = 2000;
+
 /** Longest wait for an answer from a Lightning address server. */
 export const LNURL_TIMEOUT_MS = 15000;
 

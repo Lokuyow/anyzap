@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { npubEncode } from "nostr-tools/nip19";
-import { PAGE_SIZE } from "../../src/config.ts";
+import { PAGE_SIZE, STRAGGLER_MS } from "../../src/config.ts";
 import { ZapFeed } from "../../src/feed.ts";
 import { parseTarget } from "../../src/target.ts";
 import type { NostrEvent } from "../../src/types.ts";
@@ -250,4 +250,35 @@ test("a relay that stops answering halfway is no longer named", async () => {
   delete relays[b];
   await feed.loadMore();
   assert.deepEqual([feed.snapshot()!.relays, feed.snapshot()!.isPartial], [[a], true]);
+});
+
+test("goes on without a slow relay once the page is full, and still takes what it sends later", async () => {
+  const full = Array.from({ length: PAGE_SIZE }, (_, index) => zapAt(1000 - index));
+  const late = zapAt(2000);
+  const { client } = fakeClient({
+    "wss://fast.test": { events: full },
+    "wss://slow.test": { events: [late], delayMs: STRAGGLER_MS + 500 },
+  });
+  const seen: string[] = [];
+  const feed = new ZapFeed(client, target, ["wss://fast.test", "wss://slow.test"], ({ id }) => seen.push(id));
+  assert.equal(await feed.loadMore(), "more");
+  assert.equal(seen.includes(late.id), false);
+  const { relays, isPartial } = feed.snapshot()!;
+  assert.deepEqual([relays, isPartial], [["wss://fast.test"], true]);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.ok(seen.includes(late.id));
+  // It isn't counted as read, so that the next visit asks it again.
+  assert.deepEqual(feed.snapshot()!.relays, ["wss://fast.test"]);
+  feed.close();
+});
+
+test("waits for a slow relay while the page isn't full", async () => {
+  const { client } = fakeClient({
+    "wss://fast.test": { events: [zapAt(1000)] },
+    "wss://slow.test": { events: [zapAt(900)], delayMs: STRAGGLER_MS + 300 },
+  });
+  const seen: string[] = [];
+  const feed = new ZapFeed(client, target, ["wss://fast.test", "wss://slow.test"], ({ id }) => seen.push(id));
+  assert.equal(await feed.loadMore(), "end");
+  assert.equal(seen.length, 2);
 });
