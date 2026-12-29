@@ -176,3 +176,24 @@ test("snapshot trims beyond PAGE_SIZE and continues without gaps from a seed", a
   assert.deepEqual([...combined].sort(), all.map(({ id }) => id).sort());
   assert.equal(requests[0]!.filter.until, snap.until);
 });
+
+test("a snapshot goes no further than every relay has been read", async () => {
+  // The newest page of this relay is full, but half of it can't be used, so it doesn't reach far.
+  const broken = Array.from({ length: PAGE_SIZE / 2 }, (_, index) =>
+    sign(wallet, { kind: 9735, tags: [["p", alice.pubkey]], created_at: 3000 - index }),
+  );
+  const busy = [...broken, ...Array.from({ length: PAGE_SIZE }, (_, index) => zapAt(2900 - index))];
+  const sparse = Array.from({ length: PAGE_SIZE }, (_, index) => zapAt(2800 - index * 10));
+  const relays = { "wss://busy.test": { events: busy }, "wss://sparse.test": { events: sparse } };
+  const { client } = fakeClient(relays);
+  const feed = new ZapFeed(client, target, ["wss://busy.test"], () => {});
+  feed.addRelays(["wss://sparse.test"]);
+  assert.equal(await feed.loadMore(), "more");
+  const snap = feed.snapshot()!;
+
+  const rest: string[] = [];
+  const next = new ZapFeed(client, target, Object.keys(relays), ({ id }) => rest.push(id), { ...snap, cachedAt: Date.now() });
+  while ((await next.loadMore()) === "more");
+  const all = [...busy.slice(broken.length), ...sparse].map(({ id }) => id).sort();
+  assert.deepEqual([...snap.receipts.map(({ id }) => id), ...rest].sort(), all);
+});

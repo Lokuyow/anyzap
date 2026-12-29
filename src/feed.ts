@@ -129,7 +129,10 @@ export class ZapFeed {
     const relays = [...new Set(this.#sources.filter((s) => s.hasAnswered || s.isDone).flatMap((s) => s.relays))];
     if (sorted.length > PAGE_SIZE) {
       const receipts = sorted.slice(0, PAGE_SIZE);
-      return { receipts, isDone: false, until: receipts[PAGE_SIZE - 1]!.createdAt, relays };
+      // One relay can have been read less far than others, so go on from where all of them have been.
+      const unfinished = this.#sources.filter(({ hasAnswered, isDone }) => hasAnswered && !isDone);
+      const until = Math.max(receipts[PAGE_SIZE - 1]!.createdAt, ...unfinished.map(({ until = Infinity }) => until));
+      return { receipts, isDone: false, ...(Number.isFinite(until) ? { until } : {}), relays };
     }
     const isDone = this.#sources.every((source) => source.isDone);
     const until = isDone || !Number.isFinite(this.#completeUntil) ? undefined : this.#completeUntil;

@@ -194,7 +194,10 @@ test("asks for profiles and relay lists on the relays for those, and not on the 
     await page.getByText("alice@good.wallet.test").waitFor();
     await page.locator(".back-button").click();
     await page.locator(".dialog-list").getByText("Bob").waitFor();
-    assert.deepEqual(w.askedForProfiles, [...PROFILE_RELAYS, ...more].sort(), name);
+    // The cached list can be there before the relays that Alice writes to are asked.
+    const expected = [...PROFILE_RELAYS, ...more].sort();
+    for (let tries = 0; tries < 30 && w.askedForProfiles.length < expected.length; tries++) await page.waitForTimeout(100);
+    assert.deepEqual(w.askedForProfiles, expected, name);
     await page.context().close();
   }
 });
@@ -321,4 +324,37 @@ test("sending from a cached revisit still refreshes profile and LNURL and pays t
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
+});
+
+test("goes on with the recipient's own relays when only the wallet had to be looked up again", async () => {
+  const old = Array.from({ length: 30 }, (_, index) => zap(1_000_000 + index * 1000, { created_at: now() - 100 - index * 100 }));
+  const w = world([LIST], { [IN]: { events: old } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  const cards = page.locator("any-zap .cards .card");
+  await cards.nth(4).waitFor();
+  await page.locator("any-zap .more").getByText("Show more").waitFor();
+  await page.evaluate(() => localStorage.removeItem("anyzap:v2:providers"));
+  await page.reload();
+  for (const count of [5, 15, 25]) {
+    await cards.nth(count - 1).waitFor();
+    if (count < 25) await page.locator("any-zap .more").getByText("Show more").click();
+  }
+});
+
+test("shows a payment once, though the cached receipt and the one on the relay differ", async () => {
+  const first = zap(6_000, { created_at: now() - 60 });
+  const w = world([LIST], { [DEFAULT]: { events: [first] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(300);
+  // The cached list is old by the next visit, and another relay answers first.
+  await page.evaluate(() => {
+    const feeds = JSON.parse(localStorage.getItem("anyzap:v2:feeds")!);
+    for (const feed of Object.values<any>(feeds)) feed.cachedAt -= 10 * 60 * 1000;
+    localStorage.setItem("anyzap:v2:feeds", JSON.stringify(feeds));
+  });
+  w.relays[DEFAULT]!.events = [sign(wallet, { kind: 9735, tags: first.tags, created_at: first.created_at + 1 }), zap(7_000, { created_at: now() - 50 })];
+  await page.reload();
+  await page.locator("any-zap .card").getByText("7 sats").waitFor();
+  assert.equal(await page.locator("any-zap .card").getByText("6 sats").count(), 1);
 });

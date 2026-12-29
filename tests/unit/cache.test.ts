@@ -175,3 +175,19 @@ test("drops corrupted entries and survives SecurityError and QuotaExceededError"
   retryCache.setReference("newest", { text: "newest", url: "https://c", id: "3", createdAt: 3 });
   assert.equal(Object.keys(JSON.parse(saved)).length, 1);
 });
+
+test("adding receipts doesn't claim that more has been read than before", () => {
+  const { storage } = memoryStorage();
+  const cache = new PersistentCache(storage);
+  const some = Array.from({ length: PAGE_SIZE - 5 }, (_, index) => receipt(`r${index}`, 1000 - index));
+  cache.setFeed("read", { receipts: some, isDone: false, until: 980, relays: [] });
+  cache.setFeed("unread", { receipts: some, isDone: false, relays: [] });
+  for (let index = 0; index < 10; index++) {
+    cache.addReceipt("read", receipt(`old${index}`, 900 - index));
+    cache.addReceipt("unread", receipt(`old${index}`, 900 - index));
+  }
+  assert.equal(cache.getFeed("read", 60_000)!.receipts.length, PAGE_SIZE);
+  assert.equal(cache.getFeed("read", 60_000)!.until, 980);
+  // Nothing has been read for certain, so the next visit starts from the newest.
+  assert.equal(cache.getFeed("unread", 60_000)!.until, undefined);
+});

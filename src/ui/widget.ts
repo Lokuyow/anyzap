@@ -100,6 +100,8 @@ class Widget {
   #explicitRecipient: string | undefined;
   #targetPromise: Promise<Target> | undefined;
   #cachedSeed: CachedFeed | undefined;
+  /** The relays that the recipient reads from, if they were found before the feed was needed. */
+  #inbox: string[] = [];
   #recipientStarted = false;
   #hasCachedView = false;
   #pendingDoneState: "more" | "end" | undefined;
@@ -267,6 +269,7 @@ class Widget {
       seed,
     ));
     this.#abort.signal.addEventListener("abort", () => feed.close());
+    feed.addRelays(this.#inbox);
     return feed;
   }
 
@@ -294,7 +297,8 @@ class Widget {
         onRelayList: (list) => {
           if (this.#ownRelays.length > 0) return;
           this.#references?.addRelays(writeRelays(list));
-          if (!this.#feed || !this.#feed.addRelays(readRelays(list))) return;
+          this.#inbox = readRelays(list);
+          if (!this.#feed?.addRelays(this.#inbox)) return;
           if (this.#state === "loading") this.#hasMoreRelays = true;
           else void this.#fill();
         },
@@ -359,7 +363,10 @@ class Widget {
   }
 
   #add(receipt: ZapReceipt): void {
-    if (this.#abort.signal.aborted || this.#receipts.some(({ id }) => id === receipt.id)) return;
+    // A cached receipt and a new one can be for the same payment.
+    const isKnown = ({ id, signer, invoice }: ZapReceipt) =>
+      id === receipt.id || (signer === receipt.signer && invoice === receipt.invoice);
+    if (this.#abort.signal.aborted || this.#receipts.some(isKnown)) return;
     this.#receipts.push(receipt);
     this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
     if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);

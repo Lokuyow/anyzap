@@ -119,7 +119,10 @@ export class PersistentCache {
     const trimmed = sorted.length > PAGE_SIZE;
     const receipts = trimmed ? sorted.slice(0, PAGE_SIZE) : sorted;
     const isDone = trimmed ? false : feed.isDone;
-    const until = trimmed ? receipts[PAGE_SIZE - 1]!.createdAt : feed.until;
+    // Receipts that were only added can be older than what has been read without gaps.
+    const readUntil = feed.isDone ? -Infinity : (feed.until ?? Infinity);
+    const cutAt = trimmed ? Math.max(receipts[PAGE_SIZE - 1]!.createdAt, readUntil) : feed.until;
+    const until = cutAt === Infinity ? undefined : cutAt;
     const entry: CachedFeed = {
       receipts,
       isDone,
