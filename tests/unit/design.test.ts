@@ -60,9 +60,9 @@ test("text can be read on those colors", () => {
 });
 
 test("places amounts between the stops of the scale", () => {
-  assert.deepEqual([1, 10, 100, 5000, 10_000, 1_000_000].map(positionOf), [0, 0.5, 1, 6, 7, 7]);
+  assert.deepEqual([1, 21, 100, 5000, 10_000, 1_000_000].map(positionOf), [0, 1, 2, 7, 8, 8]);
   const between = positionOf(3000);
-  assert.ok(between > 5 && between < 6);
+  assert.ok(between > 6 && between < 7);
 });
 
 test("reads whole numbers however they are written, and nothing else", () => {

@@ -507,7 +507,7 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
   }
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowRight");
-  await page.getByRole("button", { name: "Send 100 sats" }).waitFor();
+  await page.getByRole("button", { name: "Send 21 sats" }).waitFor();
   await page.keyboard.press("ArrowLeft");
   await page.getByRole("button", { name: "Send 1 sat" }).waitFor();
 
@@ -593,7 +593,7 @@ test("the scale changes on a tap or a pull to the side, but not when a finger sc
   const amount = page.getByLabel("Amount in sats");
   await page.locator(".scale").scrollIntoViewIfNeeded();
   const box = (await page.locator(".scale").boundingBox())!;
-  const at = (stop: number) => box.x + (box.width * (stop + 0.5)) / 8;
+  const at = (stop: number) => box.x + (box.width * (stop + 0.5)) / 9;
   const y = box.y + 20;
   const touch = await page.context().newCDPSession(page);
   const send = (type: string, points: Array<[number, number]>) =>
@@ -601,16 +601,16 @@ test("the scale changes on a tap or a pull to the side, but not when a finger sc
 
   const scrolled = () => page.locator(".send-view").evaluate((node) => node.scrollTop);
   const before = await scrolled();
-  await send("touchStart", [[at(6), y]]);
-  for (let step = 1; step <= 10; step++) await send("touchMove", [[at(6) + step, y - step * 9]]);
+  await send("touchStart", [[at(7), y]]);
+  for (let step = 1; step <= 10; step++) await send("touchMove", [[at(7) + step, y - step * 9]]);
   await send("touchEnd", []);
   assert.equal(await amount.inputValue(), "100");
   await page.waitForTimeout(200);
   assert.notEqual(await scrolled(), before);
   await page.locator(".send-view").evaluate((node, top) => (node.scrollTop = top), before);
 
-  await send("touchStart", [[at(1), y]]);
-  for (let step = 1; step <= 8; step++) await send("touchMove", [[at(1) + ((at(5) - at(1)) * step) / 8, y]]);
+  await send("touchStart", [[at(2), y]]);
+  for (let step = 1; step <= 8; step++) await send("touchMove", [[at(2) + ((at(6) - at(2)) * step) / 8, y]]);
   await send("touchEnd", []);
   assert.equal(await amount.inputValue(), "2,000");
   await page.getByRole("radio", { name: "2,000 sats" }).focus();
@@ -619,23 +619,61 @@ test("the scale changes on a tap or a pull to the side, but not when a finger sc
   await page.keyboard.press("ArrowLeft");
 
   // The mouse works the same way, and where a pull ends isn't a click on that stop.
-  await page.mouse.move(at(5), y);
+  await page.mouse.move(at(6), y);
   await page.mouse.down();
   assert.equal(await amount.inputValue(), "2,000");
-  await page.mouse.move(at(7) + 200, y + 30, { steps: 5 });
+  await page.mouse.move(at(8) + 200, y + 30, { steps: 5 });
   await page.mouse.up();
   assert.equal(await amount.inputValue(), "10,000");
-  await page.mouse.click(at(3), y);
+  await page.mouse.click(at(4), y);
   assert.equal(await amount.inputValue(), "500");
 
   // Let go just outside, and then only passing over it.
-  await page.mouse.move(at(3), box.y + 2);
+  await page.mouse.move(at(4), box.y + 2);
   await page.mouse.down();
-  await page.mouse.move(at(3), box.y - 6);
+  await page.mouse.move(at(4), box.y - 6);
   await page.mouse.up();
-  await page.mouse.move(at(3), y);
-  await page.mouse.move(at(7), y, { steps: 5 });
+  await page.mouse.move(at(4), y);
+  await page.mouse.move(at(8), y, { steps: 5 });
   assert.equal(await amount.inputValue(), "500");
+});
+
+test("every stop of the scale can be read and hit on a narrow phone", async () => {
+  const w = world();
+  const page = await w.page(browser, sendButton, { mobile: true });
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  const amount = page.getByLabel("Amount in sats");
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 667 });
+    await page.locator(".scale").scrollIntoViewIfNeeded();
+    const stops = await page.locator(".stop").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const [stop, label] = [node.getBoundingClientRect(), node.querySelector("span")!.firstChild!];
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        return { x: stop.x + stop.width / 2, y: stop.y + 16, width: stop.width, left: text.left, right: text.right };
+      }),
+    );
+    // A finger needs 24px, and numbers that touch read as one.
+    for (const [index, stop] of stops.entries()) {
+      assert.ok(stop.width >= 24, `${width}: ${stop.width}`);
+      if (index > 0) assert.ok(stop.left - stops[index - 1]!.right >= 4, `${width}: ${index}`);
+    }
+    const expected = ["1", "21", "100", "200", "500", "1,000", "2,000", "5,000", "10,000"];
+    for (const [index, stop] of stops.entries()) {
+      await page.mouse.click(stop.x, stop.y);
+      assert.equal(await amount.inputValue(), expected[index]);
+    }
+    await page.mouse.move(stops.at(-1)!.x, stops[0]!.y);
+    await page.mouse.down();
+    for (const [index, stop] of [...stops.entries()].reverse()) {
+      await page.mouse.move(stop.x, stop.y, { steps: 3 });
+      assert.equal(await amount.inputValue(), expected[index]);
+    }
+    await page.mouse.up();
+  }
 });
 
 test("what is on its way can't be changed any more", async () => {
@@ -1321,7 +1359,7 @@ test("starts the scale at 1 sat, and says what a wallet takes that wants more", 
   await page.locator("any-zap .card .amount").getByText("1 sat", { exact: true }).waitFor();
   await page.locator("any-zap .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  assert.deepEqual(await page.locator(".stop").allInnerTexts(), ["1", "100", "200", "500", "1k", "2k", "5k", "10k"]);
+  assert.deepEqual(await page.locator(".stop").allInnerTexts(), ["1", "21", "100", "200", "500", "1k", "2k", "5k", "10k"]);
   assert.equal(await page.getByRole("button", { name: "Send 100 sats" }).count(), 1);
   assert.equal(await text(page, ".draft .sats small"), "sats");
   await page.getByRole("radio", { name: "1 sat", exact: true }).check();

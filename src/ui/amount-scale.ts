@@ -45,6 +45,7 @@ export class AmountScale {
       ),
       this.#knob,
     );
+    this.element.style.setProperty("--stops", String(SCALE.length));
     this.#followPointer();
   }
 
