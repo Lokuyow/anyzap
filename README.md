@@ -135,6 +135,10 @@ The list keeps the height of two cards free while it loads, and shows the first 
 <style>any-zap:not(:defined) { display: block; min-height: 162px }</style>
 ```
 
+### The name at the bottom of the dialog
+
+The dialog ends with a small link to the [setup page](https://lokuyow.github.io/anyzap/) that reads "anyzap" and the version of the widget, which helps when reporting a problem. It is left out where the screen is low, such as on a phone on its side.
+
 ## How it works
 
 - **Sending** follows [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md). The Zap is signed with the visitor's [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) extension, or with the account they [logged in](#showing-ones-name-without-an-extension) with. Without either, or if they choose to be anonymous, a throwaway key signs it. The form shows the name of an extension's account once they press a button for that, and doesn't ask the extension before. It is paid with a QR code, a copied invoice or, on devices with a touch screen, a wallet app that the visitor picks. If the browser has [WebLN](https://www.webln.guide/), there is a button for that too. Such a wallet is only asked when the visitor presses the button, because it may have a budget for the site and pay without asking.

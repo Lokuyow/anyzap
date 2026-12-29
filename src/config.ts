@@ -127,3 +127,6 @@ export const WALLETS: ReadonlyArray<readonly [string, string]> = [
   ["ZEUS", "zeusln:"],
   ["Muun", "muun:"],
 ];
+
+/** Where the dialog says that it is anyzap. */
+export const SITE_URL = "https://lokuyow.github.io/anyzap/";

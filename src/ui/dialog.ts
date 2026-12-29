@@ -7,6 +7,7 @@ import {
   FEED_CACHE_TTL_MS,
   PAYMENT_REFRESH_MS,
   RECONNECT_AFTER_MS,
+  SITE_URL,
 } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { CLOCK_MARGIN_SECONDS, ZapFeed } from "../feed.ts";
@@ -284,6 +285,7 @@ export class ZapDialog implements ZapDialogHandle {
       h("header", {}, this.#back, h("div", { class: "heading" }, this.#title, ...Object.values(this.#headings).map(({ below }) => below)), closeButton),
       this.#notice,
       ...Object.values(this.#views),
+      siteLink(),
     );
     dialog.setAttribute("aria-labelledby", "title");
     this.#host.attachShadow({ mode: "open" }).append(h("style", {}, commonStyles + boltStyles + styles), dialog);
@@ -480,6 +482,13 @@ export class ZapDialog implements ZapDialogHandle {
     this.#feed.close();
     this.#host.remove();
   }
+}
+
+/** Where the widget comes from, and in which version, which helps with reports of problems. */
+function siteLink(): HTMLElement {
+  // The example site is built without a version.
+  const name = VERSION ? `anyzap v${VERSION}` : "anyzap";
+  return h("p", { class: "site-link" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener noreferrer" }, name));
 }
 
 function targetLink({ label, link }: About, text = label): HTMLAnchorElement {
