@@ -23,7 +23,7 @@ Two attributes make it smaller: `show="row"` puts the newest Zaps in a single li
 ### Any button of your own
 
 ```html
-<button data-anyzap-target="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3">Zaps ⚡</button>
+<button data-anyzap-target="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3">Zap ⚡</button>
 <script src="https://cdn.jsdelivr.net/npm/anyzap@1" async></script>
 ```
 
@@ -47,7 +47,7 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | `to` | The npub of who receives the Zaps. Required for web pages. Otherwise the default is the account itself, the author of the post, or the contact of the relay. If `target` is one account and `to` another, only the Zaps sent through such a button are listed. The account can be somebody else's: see [who receives the Zaps](#who-receives-the-zaps). |
 | `relays` | (Optional) Comma-separated relays, which are then the only ones that receipts are read from and requested on. Without this, the widget goes by the recipient's own relay list: see [which relays are used](#which-relays-are-used). |
 | `show` | (Optional, `<any-zap>` only) `list` (default) for the cards, `row` for a single line, or `button` for the button alone, which loads nothing until it is pressed. |
-| `view` | (Optional) What a button opens first: `list` (default) for the received Zaps, `send` for the form. With Zaps on the page, the Zap button always opens the form. |
+| `view` | (Optional) What a button opens first: `send` (default) for the form, `list` for the received Zaps. With Zaps on the page, the Zap button always opens the form. |
 | `heading` | (Optional) Heading of the dialog. By default "Received Zaps". Either way, the form says what is zapped and who receives it. |
 | `color` | (Optional) Color of the Zap button and of the main buttons in the dialog, as `#rgb` or `#rrggbb`. By default they are black on a light page and white on a dark one. It doesn't change the cards, whose colors stand for amounts. |
 | `theme` | (Optional) `light` or `dark`. By default the widget follows the page: see [light and dark](#light-and-dark). |
@@ -65,9 +65,9 @@ npm i anyzap
 import "anyzap"; // makes the elements on the page work
 
 import { openZapDialog } from "anyzap";
-openZapDialog({ target: "npub1...", view: "send" });
+openZapDialog({ target: "npub1..." });
 
-document.querySelector("any-zap").open("send");
+document.querySelector("any-zap").open("list");
 ```
 
 With the script tag, the same function is `window.anyzap.openZapDialog`.
@@ -123,7 +123,7 @@ The list keeps the height of two cards free while it loads, and shows the first 
 - **"unverified"** marks receipts that weren't signed by the recipient's current wallet provider, or that name somebody else as the recipient. They can come from a wallet used earlier, or they can be fake, so they get no color, and `<any-zap>` leaves them out of the page. After the last Zap, it links to them.
 - **Posts with a `zap` tag:** if a post names one receiver, the Zap goes to them. If it asks for a split between several, the dialog says so and the whole Zap goes to the author.
 - **A post that isn't found** can't be zapped, unless `to` names the recipient. An `nevent` can contain an author, but anyone can write any author there. So that only helps to find the post, on the relays its author writes to.
-- **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
+- **Web pages and relays** have no event on Nostr, and nobody has to publish one. The recipient's public key is all it takes. Their Zaps carry an `a` tag, `39735:<pubkey of the recipient>:<address>`. No NIP describes this, but [nostr-components](https://github.com/saiy2k/nostr-components) marks web pages the same way. For wallets such as Wallet of Satoshi that reject extra colons in `a` tags, the widget omits the scheme colon (and encodes any later colon as `%3A`) when sending, and reads both forms. Different spellings of an address count as one: `http` or `https`, a slash at the end, `utm_...` parameters, or a part after `#`. The recipient is part of the tag, so a new recipient starts a new list.
 
 ### Showing one's name without an extension
 
@@ -161,18 +161,6 @@ The relays above, the relays that the people shown write to (for their profiles)
 ### Links from the setup page
 
 A shared link holds its settings after the `#`, so they aren't sent to the server that hosts the page. Anyone can make such a link. It can name a target, a recipient, relays and a color, but no words: the names on the page come from the target and from the recipient's profile. If the link chose a recipient who isn't known to be the owner of the target, the page says so before the form opens.
-
-## Coming from nostr-zap-view or nostr-zap
-
-Buttons made for [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) 1 (`data-nzv-id`) and [nostr-zap](https://github.com/SamSamskies/nostr-zap) (`data-npub`) work as they are. Replace the address of the script:
-
-```html
-<script src="https://cdn.jsdelivr.net/npm/anyzap@1"></script>
-```
-
-- **The dialog of a `data-nzv-id` button** now also has a Zap button. The totals are gone, because the nostr.band service that they came from no longer exists.
-- **If an old script is still on the page,** it keeps its own buttons, so that a press doesn't open two dialogs. New ones with `<any-zap>` or `data-anyzap-target` work next to it.
-- **In code,** `import "anyzap"` takes the place of calling `nostrZapView()`. The other exports of nostr-zap-view have no counterpart.
 
 ## Development
 

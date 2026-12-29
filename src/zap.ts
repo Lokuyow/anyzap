@@ -46,13 +46,14 @@ export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boo
 export function buildZapRequest(params: {
   target: Target;
   recipient: string;
+  address?: string;
   kind?: number;
   msats: number;
   comment: string;
   relays: string[];
   lnurl: string;
 }): EventTemplate {
-  const { target, recipient, kind, msats, comment, relays, lnurl } = params;
+  const { target, recipient, address = target.address, kind, msats, comment, relays, lnurl } = params;
   const tags = [
     ["relays", ...relays],
     ["amount", String(msats)],
@@ -60,7 +61,7 @@ export function buildZapRequest(params: {
     ["p", recipient],
   ];
   if (target.eventId) tags.push(["e", target.eventId]);
-  if (target.address) tags.push(["a", target.address]);
+  if (address) tags.push(["a", address]);
   if (kind !== undefined) tags.push(["k", String(kind)]);
   return { kind: 9734, created_at: Math.floor(Date.now() / 1000), content: comment, tags };
 }
@@ -122,10 +123,12 @@ export function parseReceipt(event: NostrEvent, target: Target): ZapReceipt | un
 
   const zappedEventId = tagValue(request, "e");
   const zappedAddress = tagValue(request, "a");
+  const matchesAddress =
+    zappedAddress !== undefined && (zappedAddress === target.address || zappedAddress === target.strictAddress);
   const aboutTarget =
-    (target.type === "profile" && tagValue(request, "p") === target.pubkey) ||
+    (target.type === "profile" && target.address === undefined && tagValue(request, "p") === target.pubkey) ||
     (target.type === "event" && zappedEventId === target.eventId) ||
-    (target.address !== undefined && zappedAddress === target.address);
+    matchesAddress;
   if (!aboutTarget) return undefined;
 
   return {

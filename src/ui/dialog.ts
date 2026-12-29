@@ -5,7 +5,7 @@ import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
-import { requestInvoice, ZapError } from "../lnurl.ts";
+import { markStrictAddress, needsStrictAddress, requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
@@ -36,6 +36,9 @@ export interface DialogContext {
   /** Hears of every receipt that the dialog finds. */
   onReceipt?(receipt: ZapReceipt): void;
 }
+
+/** At most one dialog is open at a time, so opening another closes this one first. */
+let current: ZapDialog | undefined;
 
 export class ZapDialog implements ZapDialogHandle {
   readonly #abort = new AbortController();
@@ -71,6 +74,8 @@ export class ZapDialog implements ZapDialogHandle {
   #signing: AbortController | undefined;
   /** Takes the screens of the login away along with the form. */
   #loggingIn: AbortController | undefined;
+  #listStarted = false;
+  #isListening = false;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const recipient = options.to ? parseNpub(options.to) : undefined;
@@ -84,6 +89,7 @@ export class ZapDialog implements ZapDialogHandle {
     const language = pickLanguage(options.lang);
     const text = (this.#text = textFor(language));
     const theme = options.theme ?? themeOf(place);
+    current?.close();
     this.#signer = options.signer
       ? { pubkey: signerPubkey?.toLowerCase(), signEvent: (template) => options.signer!.signEvent(template) }
       : undefined;
@@ -168,7 +174,7 @@ export class ZapDialog implements ZapDialogHandle {
           if (configured.length > 0) return;
           const inbox = readRelays(list);
           this.#receiptRelays = receiptRelays(client, pubkey, inbox, signal);
-          if (this.#feed.addRelays(inbox)) this.#list.resume();
+          if (this.#feed.addRelays(inbox) && this.#listStarted) this.#list.resume();
           references?.addRelays(writeRelays(list));
         },
         onSplit: (count) => this.#send.showSplit(count),
@@ -196,18 +202,19 @@ export class ZapDialog implements ZapDialogHandle {
     this.#dialog = this.#createDialog(theme, language);
     setButtonColor(this.#dialog, options.color);
 
-    this.#show(options.view ?? "list");
+    this.#show(options.view ?? "send");
     this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
     if (this.#useLogin) signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
+    current = this;
     document.body.append(this.#host);
     this.#dialog.showModal();
     this.#focus();
-    this.#list.start();
-    this.#feed.listen();
+    if (!this.#views.list.hidden) this.#startList();
   }
 
   close(): void {
     this.#dialog.close();
+    this.#dispose();
   }
 
   /**
@@ -273,7 +280,7 @@ export class ZapDialog implements ZapDialogHandle {
       () => {
         if (document.visibilityState === "hidden") leftAt = Date.now();
         // A quick look at another tab doesn't cut connections, so don't disturb what is loading.
-        else this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
+        else if (this.#isListening) this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
       },
       { signal },
     );
@@ -290,6 +297,18 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.hidden = view === "list";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
+    if (view === "list" && this.#dialog.open) this.#startList();
+  }
+
+  /** Starts loading past Zaps and listening for new ones once the list is actually shown. */
+  #startList(): void {
+    if (this.#listStarted) return;
+    this.#listStarted = true;
+    this.#list.start();
+    if (!this.#isListening) {
+      this.#isListening = true;
+      this.#feed.listen();
+    }
   }
 
   #announce(message: string): void {
@@ -300,6 +319,7 @@ export class ZapDialog implements ZapDialogHandle {
   #expect(pending: typeof this.#pending): void {
     this.#pending = pending;
     clearInterval(this.#refreshTimer);
+    if (pending) this.#isListening = true;
     this.#feed.expectFrom(pending?.recipient);
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
   }
@@ -318,34 +338,50 @@ export class ZapDialog implements ZapDialogHandle {
       const { target, pubkey, provider } = await this.#recipient.settled();
       const relays = await this.#receiptRelays;
       if (abandoned()) return;
-      const template = buildZapRequest({
-        target,
-        recipient: pubkey,
-        kind: this.#recipient.event?.kind ?? target.kind,
-        msats,
-        comment,
-        relays,
-        lnurl: provider.lnurl,
-      });
-      // Somebody else, or nobody, may be logged in since the button was pressed.
-      if (!anonymous && !this.#signer && this.#account()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
-      let request: NostrEvent | undefined;
-      if (anonymous) request = signAnonymously(template);
-      else {
-        this.#send.showProgress(account?.waiting?.());
-        const { signal } = (this.#signing = new AbortController());
-        const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
-        request = await Promise.race([signAsSender(template, account, signal), left]);
-        if (request && !account) this.#send.showExtension(request.pubkey);
-        if (request && this.#signer && !this.#signer.pubkey) {
-          this.#signer.pubkey = request.pubkey;
-          this.#send.refresh();
+      const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
+        const template = buildZapRequest({
+          target,
+          recipient: pubkey,
+          address,
+          kind: this.#recipient.event?.kind ?? target.kind,
+          msats,
+          comment,
+          relays,
+          lnurl: provider.lnurl,
+        });
+        // Somebody else, or nobody, may be logged in since the button was pressed.
+        if (!anonymous && !this.#signer && this.#account()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
+        let request: NostrEvent | undefined;
+        if (anonymous) request = signAnonymously(template);
+        else {
+          this.#send.showProgress(account?.waiting?.());
+          const { signal } = (this.#signing = new AbortController());
+          const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
+          request = await Promise.race([signAsSender(template, account, signal), left]);
+          if (request && !account) this.#send.showExtension(request.pubkey);
+          if (request && this.#signer && !this.#signer.pubkey) {
+            this.#signer.pubkey = request.pubkey;
+            this.#send.refresh();
+          }
+        }
+        if (!request || abandoned()) return undefined;
+        this.#send.showProgress(undefined);
+        return requestInvoice(provider, request, msats);
+      };
+
+      const useStrict = Boolean(target.strictAddress && needsStrictAddress(provider));
+      let bolt11: string | undefined;
+      try {
+        bolt11 = await askInvoice(useStrict ? target.strictAddress : target.address);
+      } catch (error) {
+        if (error instanceof ZapError && error.code === "notAZap" && !useStrict && target.strictAddress && !abandoned()) {
+          bolt11 = await askInvoice(target.strictAddress);
+          if (bolt11) markStrictAddress(provider);
+        } else {
+          throw error;
         }
       }
-      if (!request || abandoned()) return;
-      this.#send.showProgress(undefined);
-      const bolt11 = await requestInvoice(provider, request, msats);
-      if (abandoned()) return;
+      if (!bolt11 || abandoned()) return;
 
       this.#expect({ bolt11: bolt11.toLowerCase(), providerKey: provider.nostrPubkey, recipient: pubkey });
       this.#show("invoice");
@@ -376,6 +412,8 @@ export class ZapDialog implements ZapDialogHandle {
   }
 
   #dispose(): void {
+    if (this.#abort.signal.aborted) return;
+    if (current === this) current = undefined;
     clearInterval(this.#refreshTimer);
     clearInterval(this.#extensionTimer);
     this.#invoice.clear();

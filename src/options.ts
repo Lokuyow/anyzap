@@ -39,7 +39,7 @@ export interface ZapDialogOptions {
   relays?: string[];
   /** Heading of the dialog. By default the shortened target. */
   heading?: string;
-  /** The view that opens first. Default: "list". */
+  /** The view that opens first. Default: "send". */
   view?: ZapDialogView;
   /** Color the list by amount. Default: true. */
   amountColors?: boolean;
