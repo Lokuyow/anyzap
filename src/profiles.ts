@@ -25,6 +25,8 @@ type Listener<T> = (value: T) => void;
 
 const BATCH_DELAY_MS = 50;
 const WRITE_RELAY_DELAY_MS = 200;
+/** Profiles that arrive this close together are saved together. */
+const SAVE_DELAY_MS = 100;
 const FRESH_MS = 5 * 60 * 1000;
 /** Anyone can publish a name of any length. It also ends up in tooltips and for screen readers. */
 const MAX_NAME_LENGTH = 200;
@@ -306,12 +308,25 @@ export class ProfileStore {
     const asked = new Set<string>(); // "relay pubkey"
     const found = new Set<string>();
     const lists = new Set<string>();
+    // Saved as they arrive, because a relay that doesn't answer keeps the lookup going for
+    // seconds, and the visitor can be gone by then. They don't count as looked up thoroughly yet.
+    const unsaved = new Set<string>();
+    let saving: ReturnType<typeof setTimeout> | undefined;
     const take = (event: NostrEvent) => {
       if (event.kind === 0) found.add(event.pubkey);
       if (event.kind === 10002) lists.add(event.pubkey);
       this.#offer(event);
+      // A list alone isn't saved early: it would pass for a profile that was looked for and not found.
+      if (!found.has(event.pubkey)) return;
+      unsaved.add(event.pubkey);
+      saving ??= setTimeout(() => {
+        saving = undefined;
+        this.#persist([...unsaved], new Set());
+        unsaved.clear();
+      }, SAVE_DELAY_MS);
     };
     const finish = () => {
+      clearTimeout(saving);
       this.#persist(
         authors.filter((author) => found.has(author) || (lists.has(author) && !this.#newest.has(author))),
         thoroughAuthors,
