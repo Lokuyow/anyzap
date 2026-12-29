@@ -287,3 +287,144 @@ test("gives the button a color of the page's own, with text that can be read on 
   await page.locator(".look:not([style])").waitFor();
   assert.deepEqual(await colors(), ["rgb(15, 15, 15)", "rgb(255, 255, 255)"]);
 });
+
+type Unsigned = Parameters<typeof sign>[1];
+/** Elements as an app sees them, with a signer that says who signs. The test does the signing. */
+const APP = `<script>
+  const element = document.querySelector("any-zap");
+  const signerOf = (pubkey) => ({ pubkey, signEvent: (event) => window.signAs(pubkey, event) });
+</script>`;
+
+test("takes the login of the app, also when it was set before the script loaded, and follows it", async () => {
+  const carol = person();
+  const w = world(zaps(3));
+  w.relays["wss://purplepag.es"]!.events.push(profileEvent(carol, { name: "Carol" }));
+  const early = `<script>element.signer = signerOf("${bob.pubkey}"); element.login = false;</script>`;
+  const page = await w.page(browser, element('show="row"') + APP + early);
+  await page.exposeFunction("signAs", (pubkey: string, event: Unsigned) => sign(pubkey === bob.pubkey ? bob : carol, event));
+  const open = async () => {
+    await page.locator("any-zap .zap-button").click();
+    await page.getByText("alice@good.wallet.test").waitFor();
+  };
+  const close = async () => {
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+  };
+  const send = async () => {
+    await page.locator("dialog").getByRole("button", { name: "Send 100 sats" }).click();
+    await page.locator(".invoice-view").waitFor();
+    return w.orders.at(-1)!.request.pubkey;
+  };
+  const logInButton = page.locator(".draft .show-me");
+  await page.locator(".chip").nth(2).waitFor();
+
+  await open();
+  await page.locator(".draft .sender").getByText("Bob").waitFor();
+  assert.equal(await logInButton.isVisible(), false);
+  assert.equal(await send(), bob.pubkey);
+  await close();
+
+  // Another account: the Zaps in the page stay the same nodes, and nothing is asked again.
+  const asked = pagesAsked(w);
+  await page.evaluate((pubkey) => {
+    const app = document.querySelector("any-zap")!;
+    Object.assign(window, { chip: app.shadowRoot!.querySelector(".chip") });
+    app.signer = (0, eval)("signerOf")(pubkey);
+  }, carol.pubkey);
+  await open();
+  await page.locator(".draft .sender").getByText("Carol").waitFor();
+  assert.equal(await send(), carol.pubkey);
+  await close();
+
+  // Logged out of the app: as if there had never been a signer. The login of the widget stays off.
+  await page.evaluate(() => (document.querySelector("any-zap")!.signer = null));
+  await open();
+  assert.equal(await page.locator(".draft .sender-name").innerText(), "anonymous");
+  assert.equal(await logInButton.isVisible(), false);
+  await close();
+  await page.evaluate(() => (document.querySelector("any-zap")!.login = true));
+  await open();
+  await logInButton.waitFor();
+  await close();
+
+  assert.ok(await page.evaluate(() => (window as unknown as { chip: Element }).chip === document.querySelector("any-zap")!.shadowRoot!.querySelector(".chip")));
+  assert.equal(pagesAsked(w), asked);
+});
+
+test("a Zap on its way is signed by the account that it was started with", async () => {
+  const carol = person();
+  const w = world(zaps(1));
+  const page = await w.page(browser, element() + APP);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let started = () => {};
+  const signing = new Promise<void>((resolve) => (started = resolve));
+  await page.exposeFunction("signAs", async (pubkey: string, event: Unsigned) => {
+    started();
+    await held;
+    return sign(pubkey === bob.pubkey ? bob : carol, event);
+  });
+  const setSigner = (pubkey: string) =>
+    page.evaluate((key) => (document.querySelector("any-zap")!.signer = (0, eval)("signerOf")(key)), pubkey);
+  await setSigner(bob.pubkey);
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.locator("dialog").getByRole("button", { name: "Send 100 sats" }).click();
+  await signing;
+  await setSigner(carol.pubkey);
+  release();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(w.orders.map(({ request }) => request.pubkey), [bob.pubkey]);
+});
+
+test("says what is wrong with a signer when the dialog should open, and keeps the list", async () => {
+  const w = world(zaps(2));
+  const page = await w.page(browser, element());
+  const errors: string[] = [];
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  await page.locator("any-zap .card").nth(1).waitFor();
+  for (const [signer, expected] of [
+    [{ pubkey: bob.pubkey }, "Invalid signer"],
+    ["[object Object]", "Invalid signer"],
+    ["bad key", "Invalid signer pubkey"],
+  ] as const) {
+    const thrown = await page.evaluate((value) => {
+      const app = document.querySelector("any-zap")!;
+      app.signer = (value === "bad key" ? { pubkey: "npub1", signEvent: async (event: unknown) => event } : value) as never;
+      try {
+        app.open();
+      } catch (error) {
+        return (error as Error).message;
+      }
+    }, signer);
+    assert.equal(thrown, expected);
+    errors.length = 0;
+    await page.locator("any-zap .zap-button").click();
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0]!.startsWith("[anyzap]") && errors[0]!.includes(expected), errors[0]);
+  }
+  assert.equal(await page.locator("dialog").count(), 0);
+  assert.equal(await page.locator("any-zap .card").count(), 2);
+});
+
+test("login=\"false\" keeps the login out, on the element and on a button", async () => {
+  const w = world(zaps(1));
+  const button = `<button id="own" data-anyzap-target="${npub}" data-anyzap-relays="${ONE}" data-anyzap-login="false">Zap</button>`;
+  const page = await w.page(browser, element('login="false"') + button);
+  await page.locator("any-zap .card").waitFor();
+  for (const opener of ["any-zap .zap-button", "#own"]) {
+    await page.locator(opener).click();
+    await page.getByText("alice@good.wallet.test").waitFor();
+    assert.equal(await page.locator(".draft .show-me").isVisible(), false);
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+  }
+  // Some frameworks write the text of the value into the property.
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const app = document.querySelector("any-zap")!;
+      return [app.login, (app.login = true), app.hasAttribute("login"), (app.login = "false" as never), app.login].map(String);
+    }),
+    ["false", "true", "false", "false", "false"],
+  );
+});

@@ -73,7 +73,14 @@ export interface ZapDialogHandle {
 
 /** The <any-zap> element, which shows the received Zaps and a Zap button. */
 export interface AnyZapElement extends HTMLElement {
-  /** Opens the dialog, as a click on the element does. */
+  /**
+   * The signer of the host app, as in `ZapDialogOptions`. Null or undefined for none. A change
+   * counts from the next dialog on, and doesn't touch what the element shows.
+   */
+  signer: ZapSigner | null | undefined;
+  /** False keeps the built-in login out, as in `ZapDialogOptions`. The same as the attribute `login`. */
+  login: boolean;
+  /** Opens the dialog, as a click on the element does. Throws if `signer` is not a signer. */
   open(view?: ZapDialogView): ZapDialogHandle | undefined;
 }
 

@@ -94,6 +94,7 @@ export class ZapDialog implements ZapDialogHandle {
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const recipient = (this.#explicitRecipient = options.to ? parseNpub(options.to) : undefined);
     const about = describeTarget(options.target);
+    if (options.signer && typeof options.signer.signEvent !== "function") throw new Error("Invalid signer");
     const signerPubkey = options.signer?.pubkey;
     if (signerPubkey !== undefined && !HEX_KEY.test(signerPubkey)) {
       throw new Error("Invalid signer pubkey");

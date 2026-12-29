@@ -54,6 +54,7 @@ Put this into the template once. `page` stands for the page being viewed, so eac
 | `amount-colors` | (Optional) `false` turns off the [colors by amount](#colors-by-amount). |
 | `anonymous` | (Optional) Ticks "Zap anonymously" from the start. |
 | `lang` | (Optional) `en` or `ja`. By default the visitor's language, or English. |
+| `login` | (Optional) `false` keeps out the [login of the widget](#showing-ones-name-without-an-extension), and ignores any session saved by it. Extensions and anonymous Zaps still work. |
 
 ### From JavaScript
 
@@ -80,6 +81,27 @@ With the script tag, the same function is `window.anyzap.openZapDialog`.
 | `login` | `false` disables the built-in login (Nosskey / NIP-46) and ignores any session saved by it, while keeping NIP-07 and anonymous Zaps. Default: `true`. |
 | `event` | A pre-fetched signed event for a `note`, `nevent` or `naddr` target. If valid and matching, relays aren't asked for the post again. |
 | `profile` | A pre-fetched signed `kind: 0` event. Shown immediately if valid, while relays are still checked for newer versions. |
+
+### With the login of your app
+
+If people are logged in to your app, `<any-zap>` can sign with that account too. It has `signer` and `login` as properties, which mean the same as above. In Svelte 5, for example, they are written like attributes:
+
+```svelte
+<script>
+  import "anyzap";
+
+  let { user } = $props(); // your own login: undefined if nobody is logged in
+  const signer = $derived(
+    user && { pubkey: user.pubkey, signEvent: (event) => user.signEvent(event) },
+  );
+</script>
+
+<any-zap target="npub1..." show="row" {signer} login={false}></any-zap>
+```
+
+Without a framework, it is `document.querySelector("any-zap").signer = { pubkey, signEvent }`. This also works before the script has loaded.
+
+When the account changes, set a new object, or `undefined` once nobody is logged in. The next dialog uses it. One that is open keeps the account that it was opened with, and the Zaps in the page aren't loaded again. If `signer` has no `signEvent`, or a `pubkey` that isn't hex, the list stays, but the dialog doesn't open and the console says why.
 
 ## Appearance
 
