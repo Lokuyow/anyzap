@@ -73,7 +73,7 @@ const ja = {
   showHints: {
     list: "届いたZapが、ページの中に縦に並びます。",
     row: "並んだZapを押すと、一覧がダイアログで開きます。",
-    button: "押すと、届いたZapの一覧と送る画面がダイアログで開きます。",
+    button: "押すと、送る画面がダイアログで開きます。届いたZapの一覧も見られます。",
   } satisfies Record<Show, string>,
   label: "ボタンの文字",
   labelHint: (standard: string, max: number) => `${max}文字まで。空のままなら「${standard}」になります。`,
@@ -181,7 +181,7 @@ const en: SiteText = {
   showHints: {
     list: "Received Zaps are listed in the page itself.",
     row: "Pressing the Zaps opens the whole list in a dialog.",
-    button: "Pressing it opens a dialog with the received Zaps and the form to send one.",
+    button: "Pressing it opens the form to send a Zap in a dialog. The received Zaps are in there too.",
   },
   label: "Text of the button",
   labelHint: (standard, max) => `Up to ${max} characters. If this stays empty, it says “${standard}”.`,

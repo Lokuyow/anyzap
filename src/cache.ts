@@ -318,7 +318,7 @@ function parseProfileEntry(value: unknown): CachedProfileEntry | undefined {
 
 function parseProviderEntry(value: unknown): CachedProviderEntry | undefined {
   if (!isRecord(value) || !isFiniteNumber(value.cachedAt) || !isRecord(value.provider)) return undefined;
-  const { label, lnurl, callback, nostrPubkey, minMsats, maxMsats, commentAllowed } = value.provider;
+  const { label, lnurl, callback, nostrPubkey, minMsats, maxMsats, commentAllowed, metadataHash } = value.provider;
   if (
     typeof label !== "string" ||
     typeof lnurl !== "string" ||
@@ -341,6 +341,7 @@ function parseProviderEntry(value: unknown): CachedProviderEntry | undefined {
       minMsats,
       maxMsats: max,
       commentAllowed,
+      ...(typeof metadataHash === "string" ? { metadataHash } : {}),
     },
     cachedAt: value.cachedAt,
   };

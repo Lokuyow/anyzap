@@ -28,6 +28,4 @@ interface Window {
     enable(): Promise<unknown>;
     sendPayment(invoice: string): Promise<unknown>;
   };
-  /** Set by the nostr-zap script (https://github.com/SamSamskies/nostr-zap). */
-  nostrZap?: unknown;
 }

@@ -77,7 +77,7 @@ test("shows what the usual relays have at once, and adds the rest when the relay
     [IN]: { events: [shared, zap(7_000, { created_at: now() - 40 }), ...old.filter((_, index) => index % 2 === 0)] },
     [BOTH]: { events: [zap(9_000, { created_at: now() - 60, extraTags: [["e", post.id]] })] },
   });
-  const page = await w.page(browser, button());
+  const page = await w.page(browser, button('data-anyzap-view="list"'));
   await page.locator("#open").click();
   await page.locator(".amount").getByText("1,001").waitFor();
   assert.equal(await page.locator(".amount").getByText(/^7$/).count(), 0);
@@ -147,6 +147,7 @@ test("uses only the relays that the page names, if it names any", async () => {
   assert.deepEqual(await send(page, w), ["wss://own.test"]);
   w.payLastOrder("wss://own.test");
   await page.getByText("Your Zap has arrived").waitFor();
+  await page.locator(".dialog-list .card").nth(1).waitFor();
   assert.deepEqual(await amounts(page), ["21", "4"]);
   assert.equal(w.connections[IN], undefined);
 });
@@ -357,4 +358,92 @@ test("shows a payment once, though the cached receipt and the one on the relay d
   await page.reload();
   await page.locator("any-zap .card").getByText("7 sats").waitFor();
   assert.equal(await page.locator("any-zap .card").getByText("6 sats").count(), 1);
+});
+
+test("loads receipts from NIP-65 inbox relays when switching from send to list", async () => {
+  const w = world([LIST], { [IN]: { events: [zap(42_000)] } });
+  const page = await w.page(browser, button());
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(200);
+  // receiptRelays() may send a limit: 1 probe to inbox relays, but the list itself must not load yet.
+  assert.equal(
+    w.asked.some(({ relay, filters }) => relay === IN && filters.some((f) => f.kinds?.includes(9735) && f.limit !== 1)),
+    false,
+  );
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list").getByText("42").waitFor();
+});
+
+const cachedFeeds = (page: Page) =>
+  page.evaluate(() => Object.values<{ cachedAt: number; relays: string[] }>(JSON.parse(localStorage.getItem("anyzap:v2:feeds")!)));
+
+test("keeps the cached list aside while the form is open, and shows it without gaps or doubles afterwards", async () => {
+  const w = world([LIST], {
+    [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] },
+    [IN]: { events: [zap(7_000, { created_at: now() - 50 })] },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.locator("any-zap .card").getByText("7 sats").waitFor();
+  await page.waitForTimeout(400);
+  const before = await cachedFeeds(page);
+
+  // These arrive after the list was cached.
+  w.relays[IN]!.events.push(zap(8_000, { created_at: now() - 5 }));
+  w.asked.length = 0;
+  w.lnurlRequests = 0;
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(400);
+  const receipts = () => w.asked.filter(({ filters }) => filters.some((filter) => filter.kinds?.includes(9735) && filter.limit !== 1));
+  assert.deepEqual(receipts(), []);
+  assert.equal(await page.locator(".dialog-list .card").count(), 0);
+  // Nothing was read, so the cache is as old as before.
+  assert.deepEqual(await cachedFeeds(page), before);
+  // Who is paid is always looked up anew.
+  assert.equal(w.lnurlRequests, 1);
+  assert.ok(w.asked.some(({ relay, filters }) => relay === PROFILES && filters[0]!.authors?.includes(alice.pubkey)));
+
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list .amount").getByText(/^8$/).waitFor();
+  assert.deepEqual(await amounts(page), ["8", "7", "6"]);
+  assert.equal(receipts().some(({ filters }) => filters.some(({ limit }) => limit === 20)), false);
+  await page.locator(".footer .zap-button").click();
+  await page.locator(".back-button").click();
+  assert.deepEqual(await amounts(page), ["8", "7", "6"]);
+});
+
+test("reads a relay that the cache doesn't cover, though it was named while the form was open", async () => {
+  const w = world([LIST], { [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(400);
+
+  // Older than what live updates would bring.
+  const added = "wss://added.test";
+  w.relays[added] = { events: [zap(9_000, { created_at: now() - 86_400 })] };
+  w.relays[PROFILES]!.events.push(relayList([["r", added, "read"]], 2000));
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(400);
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list .amount").getByText(/^9$/).waitFor();
+  assert.deepEqual(await amounts(page), ["6", "9"]);
+});
+
+test("adds a payment to the cached list once, when it is made before the list was shown", async () => {
+  const w = world([LIST], { [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(400);
+  await page.locator("any-zap .zap-button").click();
+  await send(page, w);
+  w.payLastOrder(IN);
+  await page.getByText("Your Zap has arrived").waitFor();
+  assert.deepEqual(await amounts(page), ["21", "6"]);
+  await page.locator(".close-button").click();
+  await page.reload();
+  await page.locator("any-zap .card").getByText("21 sats").waitFor();
+  assert.equal(await page.locator("any-zap .card").count(), 2);
 });

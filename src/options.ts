@@ -1,5 +1,26 @@
 export type ZapDialogView = "list" | "send";
 
+export interface SignedEvent {
+  id: string;
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+  sig: string;
+}
+
+export type UnsignedEvent = Pick<SignedEvent, "kind" | "created_at" | "tags" | "content">;
+
+export interface ZapSigner {
+  /** Hex public key of the signer, if already known. */
+  pubkey?: string;
+  /** Called once when the dialog opens if `pubkey` is omitted. */
+  getPublicKey?(): Promise<string>;
+  /** Signs the Zap request (kind 9734). */
+  signEvent(event: UnsignedEvent): Promise<SignedEvent>;
+}
+
 export interface ZapDialogOptions {
   /**
    * What to zap and view: an npub, nprofile, note, nevent or naddr, the https address of a web
@@ -18,7 +39,7 @@ export interface ZapDialogOptions {
   relays?: string[];
   /** Heading of the dialog. By default the shortened target. */
   heading?: string;
-  /** The view that opens first. Default: "list". */
+  /** The view that opens first. Default: "send". */
   view?: ZapDialogView;
   /** Color the list by amount. Default: true. */
   amountColors?: boolean;
@@ -33,6 +54,17 @@ export interface ZapDialogOptions {
    * there, or that of the page if there is no button.
    */
   theme?: "light" | "dark";
+  /**
+   * Signer for Zap requests from the host app. Overrides both the built-in login and the browser
+   * extension (NIP-07), and hides the login/account buttons.
+   */
+  signer?: ZapSigner;
+  /** Show the built-in login (Nosskey / NIP-46) and use any session saved by it. Default: true. */
+  login?: boolean;
+  /** Pre-fetched signed event for a note, nevent or naddr target. Verified before use. */
+  event?: SignedEvent;
+  /** Pre-fetched signed kind 0 profile event. Verified before use; relays are still checked for newer ones. */
+  profile?: SignedEvent;
 }
 
 export interface ZapDialogHandle {

@@ -52,7 +52,7 @@ test("persists profiles, providers (including Infinity maxMsats), feeds and refe
     thorough: true,
     cachedAt: now,
   });
-  writer.setProvider("https://example.com/.well-known/lnurlp/alice", provider());
+  writer.setProvider("https://example.com/.well-known/lnurlp/alice", provider({ metadataHash: "bb".repeat(32) }));
   const key = feedKey({ "#p": ["pk1"], kinds: [9735] }, ["wss://b.test", "wss://a.test"], "pk1");
   assert.equal(key, feedKey({ kinds: [9735], "#p": ["pk1"] }, ["wss://a.test", "wss://b.test"], "pk1"));
   writer.setFeed(key, { receipts: [receipt("r1", 200)], isDone: true, relays: ["wss://a.test"], recipient: "pk1" }, now);
@@ -63,6 +63,8 @@ test("persists profiles, providers (including Infinity maxMsats), feeds and refe
   assert.deepEqual(reader.getProfile("pk1")?.list?.tags, [["r", "wss://a.test", "read"]]);
   assert.equal(reader.getProfile("pk1")?.thorough, true);
   assert.equal(reader.getProvider("https://example.com/.well-known/lnurlp/alice", 60_000)?.maxMsats, Infinity);
+  // Without this, a plain invoice couldn't be told from a Zap.
+  assert.equal(reader.getProvider("https://example.com/.well-known/lnurlp/alice", 60_000)?.metadataHash, "bb".repeat(32));
   assert.equal(reader.getFeed(key, 60_000)?.receipts.length, 1);
   assert.equal(reader.getReference("ev1", 60_000)?.text, "Hello");
 

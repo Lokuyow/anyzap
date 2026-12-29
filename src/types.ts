@@ -1,14 +1,7 @@
-export interface NostrEvent {
-  id: string;
-  pubkey: string;
-  created_at: number;
-  kind: number;
-  tags: string[][];
-  content: string;
-  sig: string;
-}
+import type { SignedEvent, UnsignedEvent } from "./options.ts";
 
-export type EventTemplate = Pick<NostrEvent, "kind" | "created_at" | "tags" | "content">;
+export type NostrEvent = SignedEvent;
+export type EventTemplate = UnsignedEvent;
 
 export interface Filter {
   ids?: string[];

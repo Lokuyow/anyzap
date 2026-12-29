@@ -1,10 +1,11 @@
+import { verifyEvent } from "nostr-tools/pure";
 import type { PersistentCache } from "./cache.ts";
 import { ADDRESS_TIMEOUT_MS, ADMIN_TIMEOUT_MS, DEFAULT_RELAYS, PROFILE_RELAYS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { findProvider, payEndpoint, ZapError, type ZapProvider } from "./lnurl.ts";
 import { findRelayList, supersedes, writeRelays, type Profile, type ProfileStore } from "./profiles.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
 import { fetchRelayContact, type Target } from "./target.ts";
-import type { Filter, NostrEvent } from "./types.ts";
+import { tagValue, type Filter, type NostrEvent } from "./types.ts";
 import { zapReceivers } from "./zap.ts";
 
 /**
@@ -35,6 +36,8 @@ interface RecipientParams {
   profiles: ProfileStore;
   cache?: PersistentCache;
   target: Promise<Target>;
+  /** Pre-fetched signed event for an event or address target. Verified before use. */
+  event?: NostrEvent;
   /** Who receives the Zap, if the page says so. */
   pubkey?: string;
   /** The relays that the page names, if it names any. */
@@ -120,7 +123,9 @@ export class Recipient {
     const eventRelays = configuredRelays.length > 0 ? profileRelays : cleanRelays([...DEFAULT_RELAYS, ...hints]);
     if (target.isContact && !this.#signal.aborted) this.#listener.onDoubt?.("contact");
 
-    const lookup = this.#findEvent(target, eventRelays, profileRelays);
+    const supplied = verifiedTargetEvent(this.#params.event, target);
+    if (supplied) this.event = supplied;
+    const lookup = supplied ? Promise.resolve(supplied) : this.#findEvent(target, eventRelays, profileRelays);
     if (explicitPubkey && target.type === "relay" && this.#listener.onDoubt) void this.#examine(target.url!, explicitPubkey);
     let pubkey = explicitPubkey;
     if (!pubkey) {
@@ -231,4 +236,23 @@ export class Recipient {
   #fail(error: unknown): void {
     if (!this.#signal.aborted) this.#listener.onError?.(error);
   }
+}
+
+function verifiedTargetEvent(event: NostrEvent | undefined, target: Target): NostrEvent | undefined {
+  if (!event || typeof event !== "object") return undefined;
+  const { id, pubkey, created_at, kind, tags, content, sig } = event;
+  const plain = { id, pubkey, created_at, kind, tags, content, sig };
+  try {
+    if (!verifyEvent(plain)) return undefined;
+  } catch {
+    return undefined;
+  }
+  if (target.type === "event") return plain.id === target.eventId ? plain : undefined;
+  if (target.type === "address") {
+    const d = target.address!.split(":").slice(2).join(":");
+    return plain.kind === target.kind && plain.pubkey === target.pubkey && (tagValue(plain, "d") ?? "") === d
+      ? plain
+      : undefined;
+  }
+  return undefined;
 }

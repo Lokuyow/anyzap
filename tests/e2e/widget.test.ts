@@ -42,7 +42,8 @@ const zap = (msats: number, more: Partial<Parameters<typeof receipt>[0]> = {}) =
   receipt({ wallet, sender: bob, recipient: alice.pubkey, msats, ...more });
 
 const button = (attributes: string) => `<button id="open" ${attributes}>Open</button>`;
-const listButton = button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE},${TWO}"`);
+const sendButton = button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE},${TWO}"`);
+const listButton = button(`data-anyzap-target="${npub}" data-anyzap-view="list" data-anyzap-relays="${ONE},${TWO}"`);
 
 async function shoot(page: Page, name: string) {
   if (!process.env.SCREENSHOTS) return;
@@ -324,7 +325,7 @@ test("pays the address in the newest profile, though only a slow relay has it", 
 
 test("finds the receipt after a trip to a wallet app that cut the connections", async () => {
   const w = world();
-  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  const page = await w.page(browser, sendButton);
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("radio", { name: "21 sats", exact: true }).check();
@@ -347,12 +348,12 @@ test("finds the receipt after a trip to a wallet app that cut the connections", 
   await page.getByText("Your Zap has arrived").waitFor({ timeout: 5000 });
 });
 
-test("works with nostr-zap's attributes, on buttons added later, and finds a post's author", async () => {
+test("works on buttons added later, picks a readable color, and finds a post's author", async () => {
   const w = world();
   const page = await w.page(browser, "");
   const add = (html: string) => page.evaluate((markup) => (document.body.innerHTML = markup), html);
 
-  await add(button(`data-npub="${npub}" data-note-id="${noteEncode(post.id)}" data-relays="${ONE}" data-button-color="#ff0"`));
+  await add(button(`data-anyzap-target="${noteEncode(post.id)}" data-anyzap-to="${npub}" data-anyzap-view="send" data-anyzap-relays="${ONE}" data-anyzap-color="#ff0"`));
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.equal(await page.locator(".send-view .zap-button").evaluate((node) => getComputedStyle(node).color), "rgb(0, 0, 0)");
@@ -376,10 +377,10 @@ test("works with nostr-zap's attributes, on buttons added later, and finds a pos
   ]);
 });
 
-test("works with nostr-zap-view 1's attributes", async () => {
+test("uses a button's heading and amount-colors attributes", async () => {
   const w = world([zap(50_000), zap(10_000_000)]);
-  const old = `data-title="My Zaps" data-nzv-id="${npub}" data-zap-color-mode="false" data-relay-urls="${ONE}"`;
-  const page = await w.page(browser, button(old));
+  const attrs = `data-anyzap-heading="My Zaps" data-anyzap-target="${npub}" data-anyzap-view="list" data-anyzap-amount-colors="false" data-anyzap-relays="${ONE}"`;
+  const page = await w.page(browser, button(attrs));
   await page.click("#open");
   await page.locator(".dialog-list .card").nth(1).waitFor();
   assert.equal(await text(page, "h2"), "My Zaps");
@@ -388,16 +389,17 @@ test("works with nostr-zap-view 1's attributes", async () => {
   await page.getByText("alice@good.wallet.test").waitFor();
 });
 
-test("leaves old buttons to an old script on the page, but not its own", async () => {
-  // nostr-zap-view 1 marks the buttons that it handles, and nostr-zap has a global.
+test("ignores data-npub and data-nzv-id attributes and opens only on data-anyzap-target", async () => {
   const page = await world().page(
     browser,
     button(`data-npub="${npub}"`) +
       `<button id="one" data-nzv-id="${npub}">1</button><button id="own" data-anyzap-target="${npub}">own</button>`,
-    { head: "<script>window.nostrZap = {}</script>" },
   );
-  await page.locator("#one").evaluate((node) => node.setAttribute("data-zap-view-id", "nostr-zap-view-0"));
+  await page.locator("#open").evaluate((node) => {
+    node.addEventListener("click", (event) => (node.dataset.prevented = String(event.defaultPrevented)));
+  });
   await page.click("#open");
+  assert.equal(await page.locator("#open").getAttribute("data-prevented"), "false");
   await page.click("#one");
   await page.waitForTimeout(200);
   assert.equal(await page.locator("dialog").count(), 0);
@@ -408,7 +410,7 @@ test("leaves old buttons to an old script on the page, but not its own", async (
 test("says so when the recipient can't receive Zaps, or no relay answers", async () => {
   const w = world();
   w.relays[PROFILES]!.events = [profileEvent(alice, { name: "Alice" })];
-  const page = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="wss://gone.test"`));
+  const page = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-view="list" data-anyzap-relays="wss://gone.test"`));
   await page.click("#open");
   await page.getByText("Couldn't reach the relays.").waitFor();
   assert.equal(await page.locator(".waiting-bolt").count(), 0);
@@ -520,7 +522,7 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
 
 test("shows the Zap as it will look while it is written, whatever the amount", async () => {
   const w = world();
-  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  const page = await w.page(browser, sendButton);
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
   const card = page.locator(".draft");
@@ -571,7 +573,7 @@ test("shows the Zap as it will look while it is written, whatever the amount", a
 
 test("the scale changes on a tap or a pull to the side, but not when a finger scrolls past", async () => {
   const w = world();
-  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'), { mobile: true });
+  const page = await w.page(browser, sendButton, { mobile: true });
   await page.setViewportSize({ width: 375, height: 420 });
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
@@ -626,7 +628,7 @@ test("the scale changes on a tap or a pull to the side, but not when a finger sc
 test("what is on its way can't be changed any more", async () => {
   const w = world();
   w.relays[SLOW_PROFILES] = { events: [], delayMs: 1500 };
-  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  const page = await w.page(browser, sendButton);
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.getByRole("button", { name: "Send 100 sats" }).click();
@@ -673,7 +675,7 @@ test("marks a Zap that somebody sent to themselves, though the same provider sig
     // Carol's wallet is with Alice's provider. She names Alice's post, but pays herself.
     receipt({ wallet, sender: carol, recipient: carol.pubkey, msats: 9_000_000_000, extraTags: [["e", post.id]] }),
   ]);
-  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(post.id)}" data-anyzap-relays="${ONE}"`));
+  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(post.id)}" data-anyzap-view="list" data-anyzap-relays="${ONE}"`));
   await page.click("#open");
   await page.locator(".unverified:visible").waitFor();
   assert.match(await text(page, ".dialog-list .card:has(.unverified:not([hidden]))"), /9,000,000/);
@@ -692,7 +694,7 @@ test("shows no receipt as verified when the recipient's wallet can't be asked", 
 
 /** Opens the form, and adds an extension only when told to. */
 async function openWithLateExtension(w: World) {
-  const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+  const page = await w.page(browser, sendButton);
   await page.exposeFunction("signAsBob", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(bob, event));
   await page.click("#open");
   await page.getByText("Your name won't be shown").waitFor();
@@ -735,7 +737,7 @@ test("shows who the Zap will be from once a button is pressed, and never asks th
   w.relays[PROFILES]!.events.push(profileEvent(carol, { name: "寿".repeat(3000) }));
   const nobody = person();
   const open = async () => {
-    const page = await w.page(browser, listButton.replace("data-anyzap-relays", 'data-anyzap-view="send" data-anyzap-relays'));
+    const page = await w.page(browser, sendButton);
     await page.setViewportSize({ width: 320, height: 568 });
     await page.exposeFunction("signAsCarol", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(carol, event));
     await page.evaluate(() => {
@@ -827,7 +829,7 @@ test("finds a post on its author's own relays, and pays only who signed it", asy
 test("looks for the post again after it wasn't found", async () => {
   const w = world();
   const late = sign(alice, { kind: 1, content: "Not there yet" });
-  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(late.id)}" data-anyzap-relays="${ONE}"`));
+  const page = await w.page(browser, button(`data-anyzap-target="${noteEncode(late.id)}" data-anyzap-view="list" data-anyzap-relays="${ONE}"`));
   await page.click("#open");
   await page.locator(".footer .zap-button").click();
   await page.getByText("Couldn't find the post").waitFor();
@@ -871,4 +873,430 @@ test("doesn't follow a link or send a form on the way to the dialog", async () =
     await page.keyboard.press("Escape");
     await page.locator("dialog").waitFor({ state: "detached" });
   }
+});
+
+test("uses a host-supplied signer without touching window.nostr or the built-in login", async () => {
+  const w = world();
+  w.relays[PROFILES]!.events.push(profileEvent(carol, { name: "Carol" }, 1000));
+  const open = (page: Page, options: Record<string, unknown>) =>
+    page.evaluate(
+      (opts) =>
+        (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): { close(): void } } }).anyzap.openZapDialog(opts),
+      options,
+    );
+  const closeDialog = async (page: Page) => {
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+  };
+
+  const page = await w.page(browser, "");
+  const loginLoads: string[] = [];
+  page.on("request", (request) => request.url().includes("login.js") && loginLoads.push(request.url()));
+  await page.exposeFunction("signAsBob", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(bob, event));
+  await page.exposeFunction("signAsCarol", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(carol, event));
+  await page.evaluate((carolPubkey) => {
+    localStorage.setItem("anyzap-login", JSON.stringify({ pubkey: carolPubkey, method: "nip46" }));
+    window.nostr = {
+      getPublicKey: async () => {
+        throw new Error("window.nostr should not be called");
+      },
+      signEvent: async () => {
+        throw new Error("window.nostr should not be called");
+      },
+    };
+  }, carol.pubkey);
+
+  // Invalid signer.pubkey throws synchronously.
+  const threw = await page.evaluate((target) => {
+    try {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        signer: { pubkey: "not-hex", signEvent: async (e: unknown) => e },
+      });
+      return false;
+    } catch {
+      return true;
+    }
+  }, npub);
+  assert.equal(threw, true);
+
+  // Known pubkey (uppercase accepted): shows sender name, hides login/change buttons, signs with host signer.
+  await page.evaluate(
+    ({ target, relay, pubkey }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        signer: {
+          pubkey: pubkey.toUpperCase(),
+          signEvent: (event: unknown) => (window as unknown as { signAsBob(e: unknown): Promise<unknown> }).signAsBob(event),
+        },
+      });
+    },
+    { target: npub, relay: ONE, pubkey: bob.pubkey },
+  );
+  await page.locator(".draft .sender").getByText("Bob <img").waitFor();
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
+  // Toggling anonymous works cleanly alongside a host signer.
+  await page.locator(".back-button").click();
+  await page.getByLabel("Zap anonymously").check();
+  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.ok(w.orders[1]!.request.tags.some(([name]) => name === "anon"));
+  await closeDialog(page);
+
+  // getPublicKey() resolves pubkey when omitted.
+  await page.evaluate(
+    ({ target, relay, pubkey }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        signer: {
+          getPublicKey: async () => pubkey,
+          signEvent: (event: unknown) => (window as unknown as { signAsBob(e: unknown): Promise<unknown> }).signAsBob(event),
+        },
+      });
+    },
+    { target: npub, relay: ONE, pubkey: bob.pubkey },
+  );
+  await page.locator(".draft .sender").getByText("Bob <img").waitFor();
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  await closeDialog(page);
+
+  // Wrong pubkey and malformed signature fail cleanly without creating an invoice.
+  await page.evaluate(
+    ({ target, relay, pubkey }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        signer: {
+          pubkey,
+          signEvent: (event: unknown) => (window as unknown as { signAsCarol(e: unknown): Promise<unknown> }).signAsCarol(event),
+        },
+      });
+    },
+    { target: npub, relay: ONE, pubkey: bob.pubkey },
+  );
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.getByText("The Zap wasn't signed.").waitFor();
+  assert.equal(w.orders.length, 2);
+  await closeDialog(page);
+
+  await page.evaluate(
+    ({ target, relay, pubkey }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        signer: { pubkey, signEvent: async () => ({}) },
+      });
+    },
+    { target: npub, relay: ONE, pubkey: bob.pubkey },
+  );
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.getByText("The signature that came back is invalid.").waitFor();
+  assert.equal(w.orders.length, 2);
+  await closeDialog(page);
+
+  // Cached NIP-07 pubkey from another dialog must not leak when getPublicKey() fails; signing still fills it afterward.
+  const fresh = await w.page(browser, "");
+  await fresh.exposeFunction("signAsCarol", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(carol, event));
+  await fresh.exposeFunction("signAsBob", (event: { kind: number; created_at: number; tags: string[][]; content: string }) => sign(bob, event));
+  await fresh.evaluate((carolPubkey) => {
+    window.nostr = {
+      getPublicKey: async () => carolPubkey,
+      signEvent: (event) => (window as unknown as { signAsCarol(e: unknown): Promise<any> }).signAsCarol(event),
+    };
+  }, carol.pubkey);
+  await open(fresh, { target: npub, view: "send", relays: [ONE] });
+  await fresh.getByRole("button", { name: "Show my name" }).click();
+  await fresh.locator(".draft .sender").getByText("Carol").waitFor();
+  await closeDialog(fresh);
+
+  await fresh.evaluate(
+    ({ target, relay }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        signer: {
+          getPublicKey: async () => {
+            throw new Error("unavailable");
+          },
+          signEvent: (event: unknown) => (window as unknown as { signAsBob(e: unknown): Promise<unknown> }).signAsBob(event),
+        },
+      });
+    },
+    { target: npub, relay: ONE },
+  );
+  await fresh.getByText("alice@good.wallet.test").waitFor();
+  assert.equal(await fresh.locator(".draft .sender-name").innerText(), "You");
+  assert.equal(await fresh.locator(".show-me").isVisible(), false);
+  await fresh.getByRole("button", { name: "Send 100 sats" }).click();
+  await fresh.locator(".invoice-view").waitFor();
+  assert.equal(w.orders.at(-1)!.request.pubkey, bob.pubkey);
+  await fresh.locator(".back-button").click();
+  await fresh.locator(".draft .sender").getByText("Bob <img").waitFor();
+  assert.deepEqual(loginLoads, []);
+});
+
+test("disables the built-in login when login is false, while keeping NIP-07 and anonymous Zaps", async () => {
+  const w = world();
+  const page = await w.page(browser, "");
+  const loginLoads: string[] = [];
+  page.on("request", (request) => request.url().includes("login.js") && loginLoads.push(request.url()));
+  await page.evaluate((carolPubkey) => {
+    localStorage.setItem("anyzap-login", JSON.stringify({ pubkey: carolPubkey, method: "nip46" }));
+  }, carol.pubkey);
+  await page.evaluate(
+    ({ target, relay }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        login: false,
+      });
+    },
+    { target: npub, relay: ONE },
+  );
+  await page.getByText("alice@good.wallet.test").waitFor();
+  assert.equal(await page.locator(".draft .sender-name").innerText(), "anonymous");
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
+  await page.locator(".close-button").click();
+  await page.locator("dialog").waitFor({ state: "detached" });
+
+  // With a NIP-07 extension, Show my name still works, but Change (built-in login) stays hidden.
+  await page.evaluate((bobPubkey) => {
+    window.nostr = {
+      getPublicKey: async () => bobPubkey,
+      signEvent: async () => {
+        throw new Error("unused");
+      },
+    };
+  }, bob.pubkey);
+  await page.evaluate(
+    ({ target, relay }) => {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target,
+        view: "send",
+        relays: [relay],
+        login: false,
+      });
+    },
+    { target: npub, relay: ONE },
+  );
+  await page.getByRole("button", { name: "Show my name" }).click();
+  await page.locator(".draft .sender").getByText("Bob <img").waitFor();
+  assert.equal(await page.locator(".show-me").isVisible(), false);
+  assert.deepEqual(loginLoads, []);
+});
+
+test("uses pre-fetched verified event and profile options, ignoring invalid ones", async () => {
+  const w = world();
+  w.relays[ONE]!.events = [];
+  w.relays[PROFILES]!.events = [profileEvent(bob, { name: "Bob", lud16: "bob@other.wallet.test" }, 1000)];
+  const missingPost = sign(alice, { kind: 1, content: "Not on any relay" });
+  const singleZapPost = sign(alice, { kind: 1, content: "For Bob", tags: [["zap", bob.pubkey]] });
+  const splitPost = sign(alice, { kind: 1, content: "Split", tags: [["zap", bob.pubkey, "", "1"], ["zap", alice.pubkey, "", "1"]] });
+  const addrEvent = sign(alice, { kind: 30023, content: "Long post", tags: [["d", "cached:article"]] });
+  const cachedAlice = profileEvent(alice, { name: "Cached Alice", lud16: "alice@good.wallet.test" }, 1000);
+  const open = (page: Page, options: Record<string, unknown>) =>
+    page.evaluate(
+      (opts) => (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog(opts),
+      options,
+    );
+  const closeDialog = async (page: Page) => {
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+  };
+
+  // Pre-fetched profile works even when PROFILE_RELAYS have no profile.
+  const page = await w.page(browser, "");
+  await open(page, { target: npub, view: "send", relays: [ONE], profile: cachedAlice });
+  await page.locator(".recipient-name").getByText("Cached Alice").waitFor();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  await closeDialog(page);
+
+  // Valid pre-fetched event skips relay lookup for note, zap-tag, split, and naddr targets.
+  await open(page, { target: noteEncode(missingPost.id), view: "send", relays: [ONE], event: missingPost, profile: cachedAlice });
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(
+    w.orders.at(-1)!.request.tags.filter(([name]) => ["p", "e", "k"].includes(name!)),
+    [["p", alice.pubkey], ["e", missingPost.id], ["k", "1"]],
+  );
+  assert.equal(w.asked.some(({ filters }) => filters.some((f) => f.ids?.includes(missingPost.id))), false);
+  await closeDialog(page);
+
+  await open(page, { target: noteEncode(singleZapPost.id), view: "send", relays: [ONE], event: singleZapPost });
+  await page.getByText("bob@other.wallet.test").waitFor();
+  await closeDialog(page);
+
+  await open(page, { target: noteEncode(splitPost.id), view: "send", relays: [ONE], event: splitPost, profile: cachedAlice });
+  await page.getByText("between 2 people").waitFor();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await closeDialog(page);
+
+  const naddr = naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "cached:article" });
+  await open(page, { target: naddr, view: "send", relays: [ONE], event: addrEvent, profile: cachedAlice });
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(
+    w.orders.at(-1)!.request.tags.filter(([name]) => ["p", "a", "k"].includes(name!)),
+    [["p", alice.pubkey], ["a", `30023:${alice.pubkey}:cached:article`], ["k", "30023"]],
+  );
+  assert.equal(w.asked.some(({ filters }) => filters.some((f) => f.kinds?.includes(30023))), false);
+  await closeDialog(page);
+
+  // Tampered or mismatched event is ignored and falls back to relays.
+  const otherMissing = sign(alice, { kind: 1, content: "Another missing post" });
+  await open(page, {
+    target: noteEncode(otherMissing.id),
+    view: "send",
+    relays: [ONE],
+    event: { ...otherMissing, content: "Tampered" },
+  });
+  await page.getByText("Couldn't find the post").waitFor();
+  await closeDialog(page);
+
+  await open(page, { target: noteEncode(otherMissing.id), view: "send", relays: [ONE], event: missingPost });
+  await page.getByText("Couldn't find the post").waitFor();
+  await closeDialog(page);
+
+  // Tampered profile is ignored when relays have none.
+  const fresh = await w.page(browser, "");
+  await open(fresh, {
+    target: npub,
+    view: "send",
+    relays: [ONE],
+    profile: { ...cachedAlice, content: JSON.stringify({ name: "Tampered" }) },
+  });
+  await fresh.getByText("Couldn't find the recipient's profile").waitFor();
+  await fresh.context().close();
+
+  // A newer profile on a relay supersedes the supplied profile.
+  w.relays[PROFILES]!.events.push(profileEvent(alice, { name: "Newer Alice", lud16: "alice@good.wallet.test" }, 2000));
+  const newerPage = await w.page(browser, "");
+  await open(newerPage, { target: npub, view: "send", relays: [ONE], profile: cachedAlice });
+  await newerPage.locator(".recipient-name").getByText("Newer Alice").waitFor();
+});
+
+test("doesn't load received Zaps while opening directly to send, until the list is shown", async () => {
+  const w = world([zap(100_000, { created_at: now() - 100 })]);
+  const page = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE}"`));
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.evaluate(() => {
+    const change = (state: string) => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const { now } = Date;
+    change("hidden");
+    Date.now = () => now() + 10_000;
+    change("visible");
+  });
+  await page.waitForTimeout(200);
+  assert.equal(w.asked.some(({ filters }) => filters.some((f) => f.kinds?.includes(9735))), false);
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list .card").waitFor();
+  assert.equal(await page.locator(".dialog-list .card").count(), 1);
+  assert.equal(await text(page, ".dialog-list .amount .number"), "100");
+  await page.context().close();
+
+  // Paying from send without visiting the list first still listens and loads past Zaps afterward.
+  const second = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE}"`));
+  await second.click("#open");
+  await second.getByText("alice@good.wallet.test").waitFor();
+  await second.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await second.getByRole("button", { name: "Send 21 sats" }).click();
+  await second.getByText("Waiting for the payment...").waitFor();
+  w.payLastOrder(ONE);
+  await second.getByText("Your Zap has arrived").waitFor();
+  assert.equal(await text(second, ".dialog-list .card.just-arrived .amount .number"), "21");
+  await second.locator(".dialog-list .card").nth(1).waitFor();
+  assert.equal(await second.locator(".dialog-list .card").count(), 2);
+  await second.context().close();
+
+  // WebLN reporting payment before the receipt arrives also loads past Zaps without losing the live receipt.
+  const w3 = world([zap(100_000, { created_at: now() - 100 })]);
+  const third = await w3.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE}"`), {
+    init: () => {
+      window.webln = { enable: async () => {}, sendPayment: async () => {} };
+    },
+  });
+  await third.click("#open");
+  await third.getByText("alice@good.wallet.test").waitFor();
+  await third.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await third.getByRole("button", { name: "Send 21 sats" }).click();
+  await third.getByRole("button", { name: "Pay with the browser wallet" }).click();
+  await third.getByText("Payment sent. Waiting for the Zap to arrive...").waitFor();
+  await third.locator(".dialog-list .card").waitFor();
+  w3.payLastOrder(ONE);
+  await third.getByText("Your Zap has arrived").waitFor();
+  assert.equal(await text(third, ".dialog-list .card.just-arrived .amount .number"), "21");
+  await third.locator(".dialog-list .card").nth(1).waitFor();
+  assert.equal(await third.locator(".dialog-list .card").count(), 2);
+});
+
+test("closes the open dialog when another one is opened", async () => {
+  const w = world();
+  w.relays[PROFILES]!.events.push(profileEvent(bob, { name: "Bob", lud16: "bob@other.wallet.test" }, 2000));
+  const page = await w.page(browser, "");
+  const open = (options: Record<string, unknown>, saveAs?: string) =>
+    page.evaluate(
+      ({ opts, key }) => {
+        const handle = (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): { close(): void } } }).anyzap.openZapDialog(opts);
+        if (key) (window as unknown as Record<string, unknown>)[key] = handle;
+      },
+      { opts: options, key: saveAs },
+    );
+  await open({ target: npub, relays: [ONE], lang: "en" }, "__first");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  const threw = await page.evaluate(() => {
+    try {
+      (window as unknown as { anyzap: { openZapDialog(o: Record<string, unknown>): void } }).anyzap.openZapDialog({
+        target: "not-a-target",
+        lang: "ja",
+        theme: "dark",
+      });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  assert.equal(threw, true);
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+  await page.getByText("alice@good.wallet.test").waitFor();
+
+  // The failed call must not overwrite shared login settings, and opening a replacement closes keytten too.
+  await page.getByRole("button", { name: "Log in to show my name" }).click();
+  await page.locator('[data-method="nip46"]').waitFor();
+  assert.doesNotMatch(await page.locator('[data-method="nip46"]').innerText(), /[\u3040-\u30ff\u4e00-\u9faf]/);
+  await open({ target: npubEncode(bob.pubkey), relays: [ONE] });
+  await page.locator('[data-method="nip46"]').waitFor({ state: "hidden" });
+  await page.getByText("bob@other.wallet.test").waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+
+  // Closing the stale handle must not close the replacement dialog.
+  await page.evaluate(() => (window as unknown as { __first: { close(): void } }).__first.close());
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+  await page.getByText("bob@other.wallet.test").waitFor();
 });

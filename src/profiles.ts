@@ -1,3 +1,4 @@
+import { verifyEvent } from "nostr-tools/pure";
 import type { PersistentCache } from "./cache.ts";
 import { PROFILE_CACHE_TTL_MS, PROFILE_RELAYS, PROFILE_SETTLE_MS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
@@ -392,6 +393,20 @@ export class ProfileStore {
         cachedAt: now,
       });
     }
+  }
+
+  /** Offers an externally supplied kind 0 or kind 10002 event if its signature is valid. */
+  offer(event: NostrEvent): boolean {
+    if (!event || typeof event !== "object" || (event.kind !== 0 && event.kind !== 10002)) return false;
+    const { id, pubkey, created_at, kind, tags, content, sig } = event;
+    const plain = { id, pubkey, created_at, kind, tags, content, sig };
+    try {
+      if (!verifyEvent(plain)) return false;
+    } catch {
+      return false;
+    }
+    this.#offer(plain);
+    return true;
   }
 
   #offer(event: NostrEvent): void {

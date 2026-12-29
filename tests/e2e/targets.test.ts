@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { naddrEncode, neventEncode, npubEncode } from "nostr-tools/nip19";
 import type { Browser, Page } from "playwright";
+import type { EventTemplate } from "../../src/types.ts";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { assertNothingCutOff, launch, World } from "./harness.ts";
 
@@ -147,9 +148,16 @@ test("follows changes to the element, and takes its text for the button", async 
   assert.deepEqual(await shown(page), ["70"]);
   assert.equal(await page.locator(".zap-button").innerText(), "Send a Zap");
 
-  // A button alone asks the relays for nothing, and opens the list.
+  // A button alone asks the relays for nothing, and opens the form unless view="list" is set.
   await page.locator("any-zap").evaluate((node) => node.setAttribute("show", "button"));
   await page.locator("any-zap .card").waitFor({ state: "detached" });
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.locator(".back-button").click();
+  await page.locator(".dialog-list .card").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await page.locator("any-zap").evaluate((node) => node.setAttribute("view", "list"));
   await page.locator(".zap-button").click();
   await page.locator(".dialog-list .card").waitFor();
 });
@@ -288,4 +296,184 @@ test("says before sending what everyone will see", async () => {
   await shoot(page, "13-public");
   await pay21(page);
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
+});
+
+test("sends colon-free and 39735 addresses directly to Wallet of Satoshi, and reads both forms", async () => {
+  const carolNpub = npubEncode(carol.pubkey);
+  const cases = [
+    {
+      name: "relay",
+      attributes: `target="wss://relay.test" to="${npub}"`,
+      standard: RELAY,
+      strict: `39735:${alice.pubkey}:wss//relay.test`,
+      setup: (w: World) => {
+        w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+      },
+    },
+    {
+      name: "page",
+      attributes: `target="page" to="${npub}"`,
+      standard: ARTICLE,
+      strict: `39735:${alice.pubkey}:https//site.test/article`,
+    },
+    {
+      name: "different recipient profile",
+      attributes: `target="${carolNpub}" to="${npub}"`,
+      standard: `0:${carol.pubkey}:`,
+      strict: `39735:${alice.pubkey}:${carolNpub}`,
+    },
+  ];
+  for (const item of cases) {
+    const w = new World(wallet, {
+      [ONE]: { events: [zap(50_000, item.standard, { created_at: now() - 60 })] },
+      "wss://purplepag.es": {
+        events: [
+          profileEvent(alice, { name: "Alice", lud16: "alice@walletofsatoshi.com" }),
+          profileEvent(bob, { name: "Bob" }),
+        ],
+      },
+    });
+    item.setup?.(w);
+    const page = await w.page(browser, element(item.attributes), { path: "article" });
+    await page.locator("any-zap .card").waitFor();
+    assert.deepEqual(await shown(page), ["50"], item.name);
+
+    await page.locator(".zap-button").click();
+    await page.getByText("alice@walletofsatoshi.com").waitFor();
+    await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+    await page.locator(".send-view .zap-button").click();
+    await page.locator(".invoice-view").waitFor();
+    assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", item.strict]]], item.name);
+
+    w.payLastOrder(ONE);
+    await page.getByText("Your Zap has arrived").waitFor();
+    await page.reload();
+    await page.locator("any-zap .card").nth(1).waitFor();
+    assert.deepEqual(await shown(page), ["21", "50"], item.name);
+    await page.context().close();
+  }
+});
+
+test("retries with a strict address when an unknown wallet silently returns a plain invoice", async () => {
+  const w = new World(wallet, {
+    [ONE]: { events: [] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@strict.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@strict.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+  w.payLastOrder(ONE);
+  await page.getByText("Your Zap has arrived").waitFor();
+
+  // After a successful retry, the callback is remembered and sent in strict form upfront.
+  await page.locator(".footer .zap-button").click();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+});
+
+test("asks a signer of the app's own again when a wallet needs the strict address", async () => {
+  const w = new World(wallet, {
+    [ONE]: { events: [] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@strict.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, "");
+  await page.exposeFunction("signAsBob", (event: EventTemplate) => sign(bob, event));
+  await page.evaluate(
+    ({ to, relay }) => {
+      const { anyzap, signAsBob } = window as unknown as {
+        anyzap: { openZapDialog(options: object): void };
+        signAsBob(event: object): Promise<object>;
+      };
+      anyzap.openZapDialog({ target: "wss://relay.test", to, relays: [relay], signer: { signEvent: signAsBob } });
+    },
+    { to: npub, relay: ONE },
+  );
+  await page.getByText("alice@strict.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(w.orders.map(({ request }) => request.pubkey), [bob.pubkey, bob.pubkey]);
+  assert.deepEqual(targetTags(w).map((tags) => tags[1]), [["a", RELAY], ["a", `39735:${alice.pubkey}:wss//relay.test`]]);
+});
+
+test("refuses a plain invoice and does not cache strict mode when retry also returns a plain invoice", async () => {
+  const w = new World(wallet, {
+    [ONE]: { events: [] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@broken.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  w.documents["https://relay.test/"] = { pubkey: alice.pubkey };
+  const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@broken.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
+  assert.equal(await page.locator(".invoice-view:visible").count(), 0);
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
+  assert.equal(await page.locator(".invoice-view:visible").count(), 0);
+  assert.deepEqual(targetTags(w), [
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+    [["p", alice.pubkey], ["a", RELAY]],
+    [["p", alice.pubkey], ["a", `39735:${alice.pubkey}:wss//relay.test`]],
+  ]);
+});
+
+test("refuses a plain invoice for an naddr whose d tag contains a colon", async () => {
+  const address = `30023:${alice.pubkey}:a:b`;
+  const article = sign(alice, { kind: 30023, tags: [["d", "a:b"]] });
+  const naddr = naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "a:b" });
+  const w = new World(wallet, {
+    [ONE]: { events: [article] },
+    "wss://purplepag.es": {
+      events: [
+        profileEvent(alice, { name: "Alice", lud16: "alice@strict.wallet.test" }),
+        profileEvent(bob, { name: "Bob" }),
+      ],
+    },
+  });
+  const page = await w.page(browser, element(`target="${naddr}"`));
+  await page.locator(".zap-button").click();
+  await page.getByText("alice@strict.wallet.test").waitFor();
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+  await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
+  assert.equal(await page.locator(".invoice-view:visible").count(), 0);
+  assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", address], ["k", "30023"]]]);
 });

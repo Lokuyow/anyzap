@@ -3,7 +3,7 @@ import type { ZapDialogHandle, ZapDialogOptions } from "./options.ts";
 import { ZapDialog } from "./ui/dialog.ts";
 import { defineWidget } from "./ui/widget.ts";
 
-export type { AnyZapElement, ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "./options.ts";
+export type { AnyZapElement, SignedEvent, UnsignedEvent, ZapDialogHandle, ZapDialogOptions, ZapDialogView, ZapSigner } from "./options.ts";
 
 const LISTENING = Symbol.for("anyzap");
 
