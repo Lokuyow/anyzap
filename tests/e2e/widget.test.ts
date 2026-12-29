@@ -191,7 +191,7 @@ const payButton = (page: Page) => page.getByRole("button", { name: "Pay with the
 
 test("asks the browser wallet only when its button is pressed, once at a time, and again after a refusal", async () => {
   const w = world();
-  const page = await w.page(browser, listButton);
+  const page = await w.page(browser, listButton, { mobile: true });
   const alerts: string[] = [];
   page.on("dialog", (dialog) => {
     alerts.push(dialog.message());
@@ -218,8 +218,8 @@ test("asks the browser wallet only when its button is pressed, once at a time, a
   await page.getByText("The browser wallet didn't pay.").waitFor();
 
   // Another wallet has a link next to it.
-  await page.getByLabel("Lightning wallet").selectOption({ label: "BlueWallet" });
-  assert.equal(await open.getAttribute("href"), `bluewallet:lightning:${invoice}`);
+  await page.getByLabel("Lightning wallet").selectOption({ label: "Alby Go" });
+  assert.equal(await open.getAttribute("href"), `alby:lightning:${invoice}`);
   await shoot(page, "3-invoice-another-wallet");
   await page.getByLabel("Lightning wallet").selectOption({ label: "Another wallet" });
   assert.equal(await open.count(), 0);
@@ -235,7 +235,7 @@ test("asks the browser wallet only when its button is pressed, once at a time, a
 for (const how of ["mouse", "keyboard"]) {
   test(`has no link that a browser wallet would pay as well, once one has started late (${how})`, async () => {
     const w = world();
-    const page = await w.page(browser, listButton);
+    const page = await w.page(browser, listButton, { mobile: true });
     await page.evaluate(linkPayingWallet);
     await openInvoice(page);
     const { invoice } = w.orders[0]!;
@@ -284,6 +284,53 @@ test("doesn't pay a Zap that the person backed out of", async () => {
   assert.equal(w.orders.length, 0);
   assert.equal(await page.evaluate(() => "paid" in window), false);
   assert.ok(await page.locator(".dialog-list").isVisible());
+});
+
+test("remembers the chosen wallet, and goes back to the default one if it is no longer offered", async () => {
+  const w = world();
+  const page = await w.page(browser, sendButton, { mobile: true });
+  const chosen = async (saved: string) => {
+    await page.evaluate((value) => localStorage.setItem("anyzap.wallet", value), saved);
+    await page.click("#open");
+    await page.getByText("alice@good.wallet.test").waitFor();
+    await page.getByRole("button", { name: "Send 100 sats" }).click();
+    await page.locator(".invoice-view").waitFor();
+    const name = await page.getByLabel("Lightning wallet").evaluate((node: HTMLSelectElement) => node.selectedOptions[0]!.text);
+    const href = await page.getByRole("link", { name: "Open wallet" }).getAttribute("href");
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+    return [name, href!.slice(0, href!.indexOf("lnbc"))];
+  };
+  assert.deepEqual(await chosen("walletofsatoshi:lightning:"), ["Wallet of Satoshi", "walletofsatoshi:lightning:"]);
+  assert.deepEqual(await chosen("bluewallet:lightning:"), ["Default wallet", "lightning:"]);
+});
+
+test("offers wallets for phones only where there is a touch screen", async () => {
+  const w = world();
+  const page = await w.page(browser, sendButton);
+  const views = page.locator(".invoice-view");
+  await page.evaluate(linkPayingWallet);
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.getByRole("button", { name: "Send 100 sats" }).click();
+  await views.waitFor();
+  const { invoice } = w.orders[0]!;
+  const copy = page.getByRole("button", { name: "Copy invoice" });
+  assert.deepEqual(await views.locator("button:visible, a:visible, select:visible").allInnerTexts(), ["Copy invoice"]);
+  assert.equal(await copy.getAttribute("class"), "zap-button");
+  await shoot(page, "3-invoice-computer");
+
+  // A browser wallet that starts late moves the button that was there. A click in that moment does nothing.
+  const box = (await copy.boundingBox())!;
+  await page.evaluate(() => (window as any).startWallet());
+  await payButton(page).waitFor();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.deepEqual(await asked(page), []);
+  assert.equal(await copy.getAttribute("class"), "secondary-button");
+  await payButton(page).click();
+  assert.deepEqual(await asked(page), [invoice]);
+  await answer(page, true);
+  await page.getByText("Payment sent.").waitFor();
 });
 
 test("doesn't pay when the person goes back before the browser wallet is ready", async () => {
@@ -527,7 +574,8 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
   await page.keyboard.press("Enter");
   await page.getByText("Waiting for the payment...").waitFor();
   await page.keyboard.press("Tab");
-  assert.equal(await focused(), "wallet");
+  // Without a touch screen no other wallets are offered, so copying is next.
+  assert.equal(await focused(), "zap-button");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert.equal(await focused(), "open");
@@ -692,7 +740,7 @@ test("what is on its way can't be changed any more", async () => {
 
 test("fits small screens, and survives a double click", async () => {
   const w = world([zap(21_000_000_000, { comment: "x".repeat(200) })]);
-  const page = await w.page(browser, listButton, { locale: "ja-JP" });
+  const page = await w.page(browser, listButton, { locale: "ja-JP", mobile: true });
   for (const [width, height, name] of [[320, 568, "portrait"], [667, 375, "landscape"]] as const) {
     await page.setViewportSize({ width, height });
     await page.dblclick("#open");
