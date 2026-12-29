@@ -108,18 +108,20 @@ export function amountClasses(sats: number, hasColor: boolean): string[] {
 export const DEFAULT_WALLET = "lightning:";
 
 /**
- * What to put before an invoice to open it in one particular wallet, in alphabetical order. Only
- * wallets whose own source code reads such a link:
- * - smolcars/blixt-wallet: AndroidManifest.xml, Info.plist and src/state/DeeplinkManager.ts
- * - BlueWallet/BlueWallet: class/deeplink-schema-match.ts and its test
- * - muun/apollo: AndroidManifest.xml and OperationUriTest.kt; muun/falcon: Info.plist and AddressHelper.swift
+ * What to put before an invoice to open it in one particular wallet, the most used ones first. Only
+ * wallets that are kept up to date, are in the app stores for both iOS and Android, and read such a
+ * link on both. That is in the source code of all but the first:
+ * - Wallet of Satoshi isn't open source. damus-io/damus (Wallet.swift, Info.plist) and
+ *   0xchat-app/0xchat-app-main (wallet_model.dart) open it this way.
+ * - getAlby/go: app.config.js, lib/link.ts and lib/constants.ts
  * - ACINQ/phoenix: AndroidManifest.xml, SceneDelegate.swift and Parser.kt
- * - ZeusLN/zeus: AndroidManifest.xml and utils/AddressUtils.ts
+ * - ZeusLN/zeus: AndroidManifest.xml, Info.plist and utils/AddressUtils.ts
+ * - muun/apollo: AndroidManifest.xml and OperationUriTest.kt; muun/falcon: Info.plist and AddressHelper.swift
  */
 export const WALLETS: ReadonlyArray<readonly [string, string]> = [
-  ["Blixt", "blixtwallet:lightning:"],
-  ["BlueWallet", "bluewallet:lightning:"],
-  ["Muun", "muun:"],
+  ["Wallet of Satoshi", "walletofsatoshi:lightning:"],
+  ["Alby Go", "alby:lightning:"],
   ["Phoenix", "phoenix:lightning:"],
   ["ZEUS", "zeusln:"],
+  ["Muun", "muun:"],
 ];

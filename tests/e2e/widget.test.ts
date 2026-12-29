@@ -218,8 +218,8 @@ test("asks the browser wallet only when its button is pressed, once at a time, a
   await page.getByText("The browser wallet didn't pay.").waitFor();
 
   // Another wallet has a link next to it.
-  await page.getByLabel("Lightning wallet").selectOption({ label: "BlueWallet" });
-  assert.equal(await open.getAttribute("href"), `bluewallet:lightning:${invoice}`);
+  await page.getByLabel("Lightning wallet").selectOption({ label: "Alby Go" });
+  assert.equal(await open.getAttribute("href"), `alby:lightning:${invoice}`);
   await shoot(page, "3-invoice-another-wallet");
   await page.getByLabel("Lightning wallet").selectOption({ label: "Another wallet" });
   assert.equal(await open.count(), 0);
@@ -284,6 +284,25 @@ test("doesn't pay a Zap that the person backed out of", async () => {
   assert.equal(w.orders.length, 0);
   assert.equal(await page.evaluate(() => "paid" in window), false);
   assert.ok(await page.locator(".dialog-list").isVisible());
+});
+
+test("remembers the chosen wallet, and goes back to the default one if it is no longer offered", async () => {
+  const w = world();
+  const page = await w.page(browser, sendButton);
+  const chosen = async (saved: string) => {
+    await page.evaluate((value) => localStorage.setItem("anyzap.wallet", value), saved);
+    await page.click("#open");
+    await page.getByText("alice@good.wallet.test").waitFor();
+    await page.getByRole("button", { name: "Send 100 sats" }).click();
+    await page.locator(".invoice-view").waitFor();
+    const name = await page.getByLabel("Lightning wallet").evaluate((node: HTMLSelectElement) => node.selectedOptions[0]!.text);
+    const href = await page.getByRole("link", { name: "Open wallet" }).getAttribute("href");
+    await page.locator(".close-button").click();
+    await page.locator("dialog").waitFor({ state: "detached" });
+    return [name, href!.slice(0, href!.indexOf("lnbc"))];
+  };
+  assert.deepEqual(await chosen("walletofsatoshi:lightning:"), ["Wallet of Satoshi", "walletofsatoshi:lightning:"]);
+  assert.deepEqual(await chosen("bluewallet:lightning:"), ["Default wallet", "lightning:"]);
 });
 
 test("doesn't pay when the person goes back before the browser wallet is ready", async () => {
