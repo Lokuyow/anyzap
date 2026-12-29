@@ -3,7 +3,10 @@ import type { ZapDialogOptions, ZapDialogView } from "./options.ts";
 
 export const TAG = "any-zap";
 
-/** The attributes of <any-zap>. On any other element they start with "data-anyzap-". */
+/**
+ * The attributes of <any-zap> that change what it shows. On any other element they start with
+ * "data-anyzap-". `login` isn't here, because it only matters once a dialog opens.
+ */
 export const ATTRIBUTES = [
   "target",
   "to",
@@ -44,8 +47,13 @@ export function readOptions(element: Element): ZapDialogOptions {
     lang: read("lang"),
     color: read("color"),
     theme: theme === "light" || theme === "dark" ? theme : undefined,
+    login: readLogin(element),
   };
 }
+
+/** Whether the built-in login may be used: unless the element says "false". */
+export const readLogin = (element: Element): boolean =>
+  readAttribute(element, element.localName === TAG ? "login" : "data-anyzap-login") !== "false";
 
 const readAttribute = (element: Element, name: string) => element.getAttribute(name)?.trim() || undefined;
 

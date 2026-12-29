@@ -1,10 +1,10 @@
-import { ATTRIBUTES, readOptions, TAG } from "../attributes.ts";
+import { ATTRIBUTES, readLogin, readOptions, TAG } from "../attributes.ts";
 import { feedKey, type CachedFeed } from "../cache.ts";
 import { DEFAULT_RELAYS, FEED_CACHE_TTL_MS, FEED_STALE_TTL_MS, MAX_PAGES_AT_ONCE, SETTLE_MS } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { getCachedProvider, payEndpoint } from "../lnurl.ts";
-import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
+import type { AnyZapElement, ZapDialogHandle, ZapDialogOptions, ZapDialogView, ZapSigner } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
 import { ReferenceLoader } from "../references.ts";
@@ -35,10 +35,41 @@ export function defineWidget(): void {
 
   customElements.define(
     TAG,
-    class extends HTMLElement {
+    class extends HTMLElement implements AnyZapElement {
       static observedAttributes = ATTRIBUTES;
       #current: Widget | undefined;
       #queued = false;
+      #signer: ZapSigner | null | undefined;
+
+      constructor() {
+        super();
+        // What was set before the script had loaded hides the properties below, so set it again.
+        const early = this as { signer?: ZapSigner; login?: boolean };
+        for (const name of ["signer", "login"] as const) {
+          if (!Object.hasOwn(this, name)) continue;
+          const value = early[name];
+          delete early[name];
+          Object.assign(this, { [name]: value });
+        }
+      }
+
+      get signer() {
+        return this.#signer;
+      }
+
+      set signer(signer) {
+        this.#signer = signer;
+      }
+
+      get login() {
+        return readLogin(this);
+      }
+
+      /** Kept in the attribute, since frameworks write one or the other. They also write "false". */
+      set login(login: boolean) {
+        if (String(login) === "false") this.setAttribute("login", "false");
+        else this.removeAttribute("login");
+      }
 
       connectedCallback() {
         this.#restart();
@@ -84,7 +115,7 @@ export function defineWidget(): void {
 }
 
 class Widget {
-  readonly #host: HTMLElement;
+  readonly #host: AnyZapElement;
   readonly #options: ZapDialogOptions;
   readonly #language: Language;
   readonly #text: Text;
@@ -118,7 +149,7 @@ class Widget {
   /** More relays were added while a page was on its way. */
   #hasMoreRelays = false;
 
-  constructor(host: HTMLElement, root: ShadowRoot, options: ZapDialogOptions) {
+  constructor(host: AnyZapElement, root: ShadowRoot, options: ZapDialogOptions) {
     this.#host = host;
     this.#options = options;
     this.#language = pickLanguage(options.lang);
@@ -130,7 +161,7 @@ class Widget {
     const isRow = show === "row";
     // Without Zaps on the page, the button follows the view attribute.
     const button = this.#createButton(isRow ? text.zapShort : text.zap, show === "button" ? options.view : "send");
-    const openList = () => void this.open("list");
+    const openList = () => this.#openOnClick("list");
     const look = h("div", { lang: this.#language });
     if (show === "button") {
       look.append(button);
@@ -154,7 +185,18 @@ class Widget {
   }
 
   open(view = this.#options.view): ZapDialogHandle {
-    return new ZapDialog({ ...this.#options, view }, { place: this.#host, onReceipt: (receipt) => this.#add(receipt) });
+    // Whoever is logged in to the app now, and not when the list was made.
+    const { signer, login } = this.#host;
+    const options = { ...this.#options, view, signer: signer ?? undefined, login };
+    return new ZapDialog(options, { place: this.#host, onReceipt: (receipt) => this.#add(receipt) });
+  }
+
+  #openOnClick(view: ZapDialogView | undefined): void {
+    try {
+      this.open(view);
+    } catch (error) {
+      console.error("[anyzap]", error);
+    }
   }
 
   get #theme() {
@@ -173,7 +215,7 @@ class Widget {
     // The text can still be on its way while the browser reads the page.
     custom.addEventListener("slotchange", label);
     label();
-    return h("button", { type: "button", class: "zap-button", onclick: () => void this.open(view) }, icon, own, custom);
+    return h("button", { type: "button", class: "zap-button", onclick: () => this.#openOnClick(view) }, icon, own, custom);
   }
 
   #cardContext(): CardContext {
