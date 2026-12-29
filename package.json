@@ -6,6 +6,9 @@
   "main": "./dist/anyzap.cjs",
   "module": "./dist/anyzap.esm.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "anyzap": "./dist/cli.js"
+  },
   "jsdelivr": "./dist/anyzap.js",
   "unpkg": "./dist/anyzap.js",
   "exports": {

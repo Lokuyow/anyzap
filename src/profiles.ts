@@ -157,6 +157,43 @@ export class ProfileStore {
     return this.#newest.get(pubkey)?.profile;
   }
 
+  /** Returns the signed kind 0 event in memory, excluding synthetic cache placeholders. */
+  getEvent(pubkey: string): NostrEvent | undefined {
+    const event = this.#newest.get(pubkey)?.event;
+    return event && event.sig !== "" ? event : undefined;
+  }
+
+  /** Seeds verified kind 0 / 10002 events (e.g. from a snapshot) without marking them thorough. */
+  seed(events: NostrEvent[], timestampMs: number): void {
+    const touched = new Set<string>();
+    for (const event of events) {
+      if (event.kind !== 0 && event.kind !== 10002) continue;
+      this.#hydrate(event.pubkey);
+      this.#offer(event);
+      touched.add(event.pubkey);
+      if (event.kind === 0) {
+        this.#loadedAt.set(event.pubkey, Math.max(this.#loadedAt.get(event.pubkey) ?? -Infinity, timestampMs));
+      }
+    }
+    if (!this.#cache || touched.size === 0) return;
+    for (const pubkey of touched) {
+      const profile = this.#newest.get(pubkey);
+      const list = this.#lists.get(pubkey);
+      if (!profile && !list) continue;
+      const cachedAt = Math.max(this.#loadedAt.get(pubkey) ?? -Infinity, timestampMs);
+      const freshPrevThorough =
+        Date.now() - (this.#thoroughLoadedAt.get(pubkey) ?? -Infinity) < PROFILE_CACHE_TTL_MS;
+      this.#cache.setProfile(pubkey, {
+        ...(profile
+          ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } }
+          : {}),
+        ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
+        thorough: freshPrevThorough,
+        cachedAt,
+      });
+    }
+  }
+
   /** Calls back now if the profile is known, and again whenever a newer version arrives. */
   watch(pubkey: string, listener: Listener<Profile>): () => void {
     const unwatch = this.#profileListeners.add(pubkey, listener);

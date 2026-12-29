@@ -72,6 +72,9 @@ export const FEED_STALE_TTL_MS = 24 * 60 * 60 * 1000;
 /** How long cached profiles, relay lists, references and wallet providers are kept. */
 export const PROFILE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
+/** Longest wait for a static snapshot JSON file. */
+export const SNAPSHOT_TIMEOUT_MS = 8000;
+
 /** The comment travels in a URL, and some servers refuse long ones. */
 export const MAX_COMMENT_LENGTH = 300;
 

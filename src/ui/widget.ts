@@ -10,6 +10,7 @@ import { Recipient } from "../recipient.ts";
 import { ReferenceLoader } from "../references.ts";
 import { cleanRelays } from "../relay.ts";
 import { sharedStores } from "../shared.ts";
+import { fetchSnapshot, resolveSnapshotUrl } from "../snapshot.ts";
 import commonStyles from "../styles/common.css";
 import styles from "../styles/page.css";
 import boltStyles from "../styles/waiting-bolt.css";
@@ -102,6 +103,7 @@ class Widget {
   #cachedSeed: CachedFeed | undefined;
   #recipientStarted = false;
   #hasCachedView = false;
+  #isOffline = false;
   #pendingDoneState: "more" | "end" | undefined;
   readonly #receipts: ZapReceipt[] = [];
   /** Undefined until it is known, and null if it can't be found out. */
@@ -185,6 +187,7 @@ class Widget {
       relays: this.#ownRelays,
       references: this.#references,
       checkNames: false,
+      isOffline: () => this.#isOffline,
       amountColors: this.#options.amountColors ?? true,
       text: this.#text,
       language: this.#language,
@@ -208,28 +211,34 @@ class Widget {
 
   #load(): void {
     const { profiles, cache } = sharedStores();
-    const { target: input, to } = this.#options;
+    const { target: input, to, snapshot } = this.#options;
     const recipient = (this.#explicitRecipient = to ? parseNpub(to) : undefined);
     const parsed = tryParseTarget(input, recipient);
     this.#targetPromise = resolveTarget(input, recipient);
     this.#feedKey = parsed ? feedKey(parsed.receiptFilter, this.#ownRelays, recipient) : undefined;
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS) : undefined;
+    const snapshotUrl = resolveSnapshotUrl(snapshot, typeof document !== "undefined" ? document.baseURI : undefined);
 
+    let cachedPayee: Payee | undefined;
     if (cached) {
-      this.#receipts.push(...cached.receipts);
-      this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
       const cachedRecipient =
         recipient ?? cached.recipient ?? (parsed && parsed.type !== "event" ? parsed.pubkey : undefined);
       const cachedProfile = cachedRecipient ? profiles.get(cachedRecipient) : undefined;
       const endpoint = cachedProfile ? payEndpoint(cachedProfile) : undefined;
       const provider = endpoint ? getCachedProvider(endpoint, cache) : undefined;
-      const cachedPayee =
+      cachedPayee =
         cachedRecipient && provider ? { pubkey: cachedRecipient, signer: provider.nostrPubkey } : undefined;
       const isFresh = Date.now() - cached.cachedAt < FEED_CACHE_TTL_MS;
 
-      if (isFresh) {
+      if (isFresh && (cachedPayee || !snapshotUrl)) {
+        this.#receipts.push(...cached.receipts);
+        this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
         this.#cachedSeed = cached;
         if (cachedPayee) {
+          if (snapshotUrl) {
+            this.#isOffline = true;
+            this.#references?.setOffline(true);
+          }
           this.#payee = cachedPayee;
           this.#onPayee();
           this.#state = cached.isDone ? "end" : "more";
@@ -241,7 +250,16 @@ class Widget {
         this.#startRecipient();
         return;
       }
+    }
 
+    if (snapshotUrl) {
+      void this.#loadFromSnapshot(snapshotUrl, parsed, recipient, cached, cachedPayee);
+      return;
+    }
+
+    if (cached) {
+      this.#receipts.push(...cached.receipts);
+      this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
       if (cachedPayee) {
         this.#payee = cachedPayee;
         this.#onPayee();
@@ -250,7 +268,87 @@ class Widget {
         this.#render();
       }
     }
+    this.#startOnline();
+  }
 
+  async #loadFromSnapshot(
+    url: string,
+    parsed: Target | undefined,
+    recipient: string | undefined,
+    cached: CachedFeed | undefined,
+    cachedPayee: Payee | undefined,
+  ): Promise<void> {
+    const target = parsed ?? (await this.#targetPromise!.catch(() => undefined));
+    const snap = target ? await fetchSnapshot(url, target, recipient, this.#abort.signal) : undefined;
+    if (this.#abort.signal.aborted) return;
+
+    if (!snap) {
+      if (cached) {
+        this.#receipts.push(...cached.receipts);
+        this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
+        if (cachedPayee) {
+          this.#payee = cachedPayee;
+          this.#onPayee();
+          this.#hasSettled = true;
+          this.#hasCachedView = true;
+          this.#render();
+        }
+      }
+      this.#startOnline();
+      return;
+    }
+
+    const { profiles, cache } = sharedStores();
+    const generatedAtMs = snap.generatedAt * 1000;
+    profiles.seed(snap.profiles, generatedAtMs);
+    this.#isOffline = true;
+    this.#references?.setOffline(true);
+    this.#references?.seed(snap.references);
+
+    const merged = mergeReceipts(
+      snap.receipts,
+      cached ? cached.receipts.filter((receipt) => receipt.createdAt >= snap.generatedAt) : [],
+    );
+    this.#receipts.splice(0, this.#receipts.length, ...merged);
+    const seed: CachedFeed = {
+      receipts: [...this.#receipts],
+      isDone: snap.isDone,
+      ...(snap.until !== undefined ? { until: snap.until } : {}),
+      relays: snap.relays,
+      recipient: snap.payee?.pubkey ?? recipient,
+      cachedAt: generatedAtMs,
+    };
+    this.#cachedSeed = seed;
+    if (this.#feedKey && (!cached || generatedAtMs >= cached.cachedAt)) {
+      cache.setFeed(
+        this.#feedKey,
+        {
+          receipts: seed.receipts,
+          isDone: seed.isDone,
+          until: seed.until,
+          relays: seed.relays,
+          recipient: seed.recipient,
+        },
+        generatedAtMs,
+      );
+    }
+
+    const payee = snap.payee ?? cachedPayee;
+    if (payee) {
+      this.#payee = payee;
+      this.#onPayee();
+      this.#state = snap.isDone ? "end" : "more";
+      this.#hasSettled = true;
+      this.#render();
+      return;
+    }
+    this.#pendingDoneState = snap.isDone ? "end" : "more";
+    this.#startRecipient();
+  }
+
+  #startOnline(): void {
+    this.#isOffline = false;
+    this.#references?.setOffline(false);
     this.#startFeed();
     this.#startRecipient();
     void this.#fill();
@@ -328,6 +426,8 @@ class Widget {
 
   /** Loads pages until there is more to show than there is room for, but not endlessly. */
   async #fill(): Promise<void> {
+    this.#isOffline = false;
+    this.#references?.setOffline(false);
     const feed = this.#feed ?? this.#startFeed(this.#cachedSeed);
     this.#cachedSeed = undefined;
     this.#pendingDoneState = undefined;
@@ -362,7 +462,22 @@ class Widget {
     if (this.#abort.signal.aborted || this.#receipts.some(({ id }) => id === receipt.id)) return;
     this.#receipts.push(receipt);
     this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
-    if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
+    if (this.#feedKey) {
+      const { cache } = sharedStores();
+      const existing = cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS);
+      if (existing && Date.now() - existing.cachedAt < FEED_CACHE_TTL_MS) {
+        cache.addReceipt(this.#feedKey, receipt);
+      } else {
+        const base = existing ?? this.#cachedSeed;
+        cache.setFeed(this.#feedKey, {
+          receipts: this.#receipts,
+          isDone: base?.isDone ?? true,
+          ...(base?.until !== undefined ? { until: base.until } : {}),
+          relays: base?.relays ?? this.#relays,
+          recipient: this.#payee?.pubkey ?? this.#explicitRecipient,
+        });
+      }
+    }
     this.#render();
   }
 
@@ -403,4 +518,18 @@ function tryParseTarget(input: string, recipient?: string): Target | undefined {
   } catch {
     return undefined;
   }
+}
+
+function mergeReceipts(primary: ZapReceipt[], extra: ZapReceipt[]): ZapReceipt[] {
+  const seenIds = new Set<string>();
+  const seenPayments = new Set<string>();
+  const result: ZapReceipt[] = [];
+  for (const receipt of [...primary, ...extra]) {
+    const payment = `${receipt.signer} ${receipt.invoice}`;
+    if (seenIds.has(receipt.id) || seenPayments.has(payment)) continue;
+    seenIds.add(receipt.id);
+    seenPayments.add(payment);
+    result.push(receipt);
+  }
+  return result.sort((a, b) => b.createdAt - a.createdAt);
 }

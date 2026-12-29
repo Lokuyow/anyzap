@@ -18,6 +18,8 @@ export interface CardContext {
   references?: ReferenceLoader;
   /** Look up the NIP-05 names of the senders, each at the domain in the name. */
   checkNames: boolean;
+  /** True while displaying a static snapshot before switching to relays. */
+  isOffline?(): boolean;
   amountColors: boolean;
   text: Text;
   language: Language;
@@ -129,6 +131,10 @@ export class ZapCard {
       });
     });
     signal.addEventListener("abort", unwatch);
+    if (this.#context.isOffline?.()) {
+      if (!profiles.get(sender)) showName(undefined);
+      return;
+    }
     void profiles.load(sender, relays, { fast: true, preferRelays: relays.length > 0 }).then(() => {
       if (!profiles.get(sender)) showName(undefined);
     });

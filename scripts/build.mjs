@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +66,21 @@ export const loginBuild = {
   banner: { js: "/*! keytten | MIT License | https://www.npmjs.com/package/keytten | See login.LICENSES.txt */" },
 };
 
+/** The CLI that builds static snapshot JSON files for `<any-zap snapshot="...">`. */
+export const cliBuild = {
+  absWorkingDir: root,
+  entryPoints: ["scripts/cli.mjs"],
+  bundle: true,
+  minify: true,
+  platform: "node",
+  target: ["node22"],
+  format: "esm",
+  legalComments: "none",
+  banner: { js: `#!/usr/bin/env node\n${banner}` },
+  define: { VERSION: JSON.stringify(version) },
+  outfile: "dist/cli.js",
+};
+
 /** The licenses of keytten and of what it is made of. */
 export async function loginLicenses() {
   const files = ["LICENSE", "THIRD_PARTY_LICENSES.md"].map((name) => readFile(join(root, "node_modules/keytten", name), "utf8"));
@@ -89,6 +104,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await Promise.all([
     build(scriptBuild),
     build(siteBuild),
+    build(cliBuild).then(() => chmod(join(dist, "cli.js"), 0o755)),
     // For the example site and for the package.
     ...["assets", "dist"].flatMap((folder) => [
       build({ ...loginBuild, outfile: `${folder}/login.js` }),

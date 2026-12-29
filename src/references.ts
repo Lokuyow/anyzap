@@ -26,12 +26,38 @@ export class ReferenceLoader {
   readonly #cached = new Set<string>();
   readonly #listeners = new Map<string, Array<(reference: Reference) => void>>();
   readonly #queue = new Set<string>();
+  readonly #deferred = new Set<string>();
+  #offline = false;
 
   constructor(client: RelayClient, relays: string[], signal: AbortSignal, cache?: PersistentCache) {
     this.#client = client;
     this.#cache = cache;
     this.#relays = relays;
     this.#signal = signal;
+  }
+
+  /** Seeds verified referenced events (e.g. from a snapshot) into memory and cache. */
+  seed(events: NostrEvent[]): void {
+    for (const event of events) {
+      const d = tagValue(event, "d");
+      const key =
+        event.kind >= 30000 && event.kind < 40000 && d !== undefined
+          ? `${event.kind}:${event.pubkey}:${d}`
+          : event.id;
+      this.#deferred.delete(key);
+      this.#offer(key, event);
+    }
+  }
+
+  /** When offline, missing references are deferred until going back online instead of querying relays. */
+  setOffline(offline: boolean): void {
+    this.#offline = offline;
+    if (offline || this.#signal.aborted || this.#deferred.size === 0) return;
+    const keys = [...this.#deferred].filter((key) => !this.#newest.has(key) && !this.#cached.has(key));
+    this.#deferred.clear();
+    if (keys.length === 0) return;
+    if (this.#queue.size === 0) setTimeout(() => this.#flush(), BATCH_DELAY_MS);
+    for (const key of keys) this.#queue.add(key);
   }
 
   /** `key` is an event id or an address ("30023:<pubkey>:<d>"). */
@@ -59,6 +85,10 @@ export class ReferenceLoader {
       listener({ text: hit.text, url: hit.url });
       return;
     }
+    if (this.#offline) {
+      this.#deferred.add(key);
+      return;
+    }
     if (this.#queue.size === 0) setTimeout(() => this.#flush(), BATCH_DELAY_MS);
     this.#queue.add(key);
   }
@@ -68,6 +98,7 @@ export class ReferenceLoader {
     const added = relays.filter((relay) => !this.#relays.includes(relay));
     if (added.length === 0 || this.#signal.aborted) return;
     this.#relays = [...this.#relays, ...added];
+    if (this.#offline) return;
     const missing = [...this.#listeners.keys()].filter(
       (key) => !this.#newest.has(key) && !this.#cached.has(key) && !this.#queue.has(key),
     );
