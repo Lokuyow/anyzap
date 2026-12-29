@@ -1,3 +1,4 @@
+import { bech32, hex } from "@scure/base";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import type { NostrEvent } from "../src/types.ts";
 
@@ -25,6 +26,20 @@ let invoices = 0;
 
 /** Has a real amount but no real payment data, so nobody can pay it. */
 export const fakeInvoice = (msats: number): string => `lnbc${msats * 10}p1${"q".repeat(60)}${"qpzry9x8".repeat(20)}${(invoices++).toString(2).replaceAll("1", "z").replaceAll("0", "q")}`;
+
+/** Builds a BOLT 11 invoice carrying a real description hash ("h" tag) for testing Zap checks. */
+export function invoiceWithHash(msats: number, hashHex: string): string {
+  const hWords = bech32.toWords(hex.decode(hashHex));
+  const words = [
+    ...new Array<number>(7).fill(0),
+    23,
+    (hWords.length >> 5) & 31,
+    hWords.length & 31,
+    ...hWords,
+    ...new Array<number>(104).fill(0),
+  ];
+  return bech32.encode(`lnbc${msats * 10}p`, words, false);
+}
 
 export function receipt(options: {
   wallet: Person;

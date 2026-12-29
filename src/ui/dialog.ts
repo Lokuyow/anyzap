@@ -5,7 +5,7 @@ import { h, setButtonColor } from "../dom.ts";
 import { ZapFeed } from "../feed.ts";
 import { receiptRelays } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
-import { requestInvoice, ZapError } from "../lnurl.ts";
+import { markStrictAddress, needsStrictAddress, requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
 import { readRelays, writeRelays } from "../profiles.ts";
 import { Recipient } from "../recipient.ts";
@@ -304,30 +304,46 @@ export class ZapDialog implements ZapDialogHandle {
       const { target, pubkey, provider } = await this.#recipient.settled();
       const relays = await this.#receiptRelays;
       if (abandoned()) return;
-      const template = buildZapRequest({
-        target,
-        recipient: pubkey,
-        kind: this.#recipient.event?.kind ?? target.kind,
-        msats,
-        comment,
-        relays,
-        lnurl: provider.lnurl,
-      });
-      // Somebody else, or nobody, may be logged in since the button was pressed.
-      if (!anonymous && currentAccount()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
-      let request: NostrEvent | undefined;
-      if (anonymous) request = signAnonymously(template);
-      else {
-        this.#send.showProgress(account?.waiting());
-        const { signal } = (this.#signing = new AbortController());
-        const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
-        request = await Promise.race([signAsSender(template, account, signal), left]);
-        if (request && !account) this.#send.showExtension(request.pubkey);
+      const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
+        const template = buildZapRequest({
+          target,
+          recipient: pubkey,
+          address,
+          kind: this.#recipient.event?.kind ?? target.kind,
+          msats,
+          comment,
+          relays,
+          lnurl: provider.lnurl,
+        });
+        // Somebody else, or nobody, may be logged in since the button was pressed.
+        if (!anonymous && currentAccount()?.pubkey !== account?.pubkey) throw new ZapError("notSigned");
+        let request: NostrEvent | undefined;
+        if (anonymous) request = signAnonymously(template);
+        else {
+          this.#send.showProgress(account?.waiting());
+          const { signal } = (this.#signing = new AbortController());
+          const left = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
+          request = await Promise.race([signAsSender(template, account, signal), left]);
+          if (request && !account) this.#send.showExtension(request.pubkey);
+        }
+        if (!request || abandoned()) return undefined;
+        this.#send.showProgress(undefined);
+        return requestInvoice(provider, request, msats);
+      };
+
+      const useStrict = Boolean(target.strictAddress && needsStrictAddress(provider));
+      let bolt11: string | undefined;
+      try {
+        bolt11 = await askInvoice(useStrict ? target.strictAddress : target.address);
+      } catch (error) {
+        if (error instanceof ZapError && error.code === "notAZap" && !useStrict && target.strictAddress && !abandoned()) {
+          bolt11 = await askInvoice(target.strictAddress);
+          if (bolt11) markStrictAddress(provider);
+        } else {
+          throw error;
+        }
       }
-      if (!request || abandoned()) return;
-      this.#send.showProgress(undefined);
-      const bolt11 = await requestInvoice(provider, request, msats);
-      if (abandoned()) return;
+      if (!bolt11 || abandoned()) return;
 
       this.#expect({ bolt11: bolt11.toLowerCase(), providerKey: provider.nostrPubkey, recipient: pubkey });
       this.#show("invoice");
