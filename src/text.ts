@@ -1,4 +1,5 @@
 import { ZapError, type ZapErrorCode } from "./lnurl.ts";
+import { unitOf } from "./dom.ts";
 import type { Doubt } from "./recipient.ts";
 
 export type Language = "en" | "ja";
@@ -9,7 +10,7 @@ const en = {
   back: "Back",
   zap: "Send a Zap",
   zapShort: "Zap",
-  zapAmount: (sats: string) => `Send ${sats} sats`,
+  zapAmount: (sats: string) => `Send ${sats} ${unitOf(sats)}`,
 
   received: "Received Zaps",
   openList: "Open the list of Zaps",
@@ -101,7 +102,7 @@ const ja: Text = {
   back: "戻る",
   zap: "Zapを送る",
   zapShort: "Zap",
-  zapAmount: (sats) => `${sats} satsを送る`,
+  zapAmount: (sats) => `${sats} ${unitOf(sats)}を送る`,
 
   received: "届いたZap",
   openList: "Zapの一覧を開く",

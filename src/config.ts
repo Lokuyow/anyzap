@@ -76,7 +76,7 @@ export const PROFILE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 export const MAX_COMMENT_LENGTH = 300;
 
 /** The stops of the scale in the form. Any other amount can be typed. */
-export const SCALE = [21, 100, 200, 500, 1000, 2000, 5000, 10000];
+export const SCALE = [1, 100, 200, 500, 1000, 2000, 5000, 10000];
 
 /** The amount that the form starts with. */
 export const FIRST_AMOUNT = 100;

@@ -364,14 +364,14 @@ test("a shared link opens the form only on a press, names the real recipient, an
   await shoot(page, "24-share-start", false);
   await page.locator(".share .zap-button").click();
   await page.locator("dialog").getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "21 satsを送る" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "1 satを送る" }).click();
   await assertNothingCutOff(page);
   await page.locator(".invoice-view").waitFor();
   w.payLastOrder(DAMUS);
   await page.getByText("Zapが届きました").waitFor();
   await page.keyboard.press("Escape");
-  assert.deepEqual(await page.locator(".share .amount .number").allInnerTexts(), ["21"]);
+  assert.deepEqual(await page.locator(".share .amount .number").allInnerTexts(), ["1"]);
   await assertNothingCutOff(page);
   await page.getByText("Good morning, this is the post").first().waitFor();
   await page.locator(".share .person-name").getByText("Alice").waitFor();

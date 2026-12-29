@@ -136,8 +136,8 @@ test("signs with the extension, and pays with WebLN", async () => {
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   assert.ok(await page.getByLabel("Zap anonymously").isVisible());
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await payButton(page).click();
   await page.getByText("Payment sent.").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
@@ -182,8 +182,8 @@ async function openInvoice(page: Page): Promise<void> {
   await page.click("#open");
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
 }
 
@@ -297,8 +297,8 @@ test("doesn't pay when the person goes back before the browser wallet is ready",
   await page.click("#open");
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await payButton(page).click();
   await page.getByRole("button", { name: "Back" }).click();
   await page.waitForTimeout(1200);
@@ -316,8 +316,8 @@ test("pays the address in the newest profile, though only a slow relay has it", 
   await page.locator(".footer .zap-button").click();
   // The old profile shows first, and the person is quick.
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
   await page.getByText("to alice@new.wallet.test").waitFor();
@@ -328,8 +328,8 @@ test("finds the receipt after a trip to a wallet app that cut the connections", 
   const page = await w.page(browser, sendButton);
   await page.click("#open");
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   w.dropConnections();
   w.payLastOrder(ONE);
@@ -438,8 +438,8 @@ test("loads older Zaps on scroll, and fits a phone", async () => {
 
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.getByText("Waiting for the payment...").waitFor();
   await shoot(page, "8-phone-invoice");
   const overflow = await page.locator("dialog").evaluate((node) => node.scrollWidth > node.clientWidth);
@@ -509,7 +509,7 @@ test("can be used with the keyboard alone, and gives the focus back", async () =
   await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Send 100 sats" }).waitFor();
   await page.keyboard.press("ArrowLeft");
-  await page.getByRole("button", { name: "Send 21 sats" }).waitFor();
+  await page.getByRole("button", { name: "Send 1 sat" }).waitFor();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByText("Waiting for the payment...").waitFor();
@@ -711,8 +711,8 @@ test("finds an extension that loads after the form has opened", async () => {
   const { page, addExtension } = await openWithLateExtension(w);
   await addExtension();
   await page.getByText("Anyone will be able to see your name").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
 });
@@ -720,13 +720,13 @@ test("finds an extension that loads after the form has opened", async () => {
 test("keeps its word about the name when an extension appears while the form is filled in", async () => {
   const w = world();
   const { page, addExtension } = await openWithLateExtension(w);
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await addExtension();
   const anonymous = page.getByRole("checkbox", { name: "Zap anonymously" });
   await anonymous.waitFor();
   assert.ok(await anonymous.isChecked());
   assert.ok(await page.getByText("Your name won't be shown").isVisible());
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.notEqual(w.orders[0]!.request.pubkey, bob.pubkey);
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
@@ -854,8 +854,8 @@ test("sees the payment though the wallet's clock is minutes behind", async () =>
   const page = await w.page(browser, listButton);
   await page.click("#open");
   await page.locator(".footer .zap-button").click();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.locator(".invoice-view").waitFor();
   w.payLastOrder(ONE, now() - 300);
   await page.getByText("Your Zap has arrived").waitFor();
@@ -938,14 +938,14 @@ test("uses a host-supplied signer without touching window.nostr or the built-in 
   await page.locator(".draft .sender").getByText("Bob <img").waitFor();
   assert.equal(await page.locator(".show-me").isVisible(), false);
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.equal(w.orders[0]!.request.pubkey, bob.pubkey);
   // Toggling anonymous works cleanly alongside a host signer.
   await page.locator(".back-button").click();
   await page.getByLabel("Zap anonymously").check();
-  await page.getByRole("button", { name: "Send 21 sats" }).click();
+  await page.getByRole("button", { name: "Send 1 sat" }).click();
   await page.locator(".invoice-view").waitFor();
   assert.ok(w.orders[1]!.request.tags.some(([name]) => name === "anon"));
   await closeDialog(page);
@@ -1224,12 +1224,12 @@ test("doesn't load received Zaps while opening directly to send, until the list 
   const second = await w.page(browser, button(`data-anyzap-target="${npub}" data-anyzap-relays="${ONE}"`));
   await second.click("#open");
   await second.getByText("alice@good.wallet.test").waitFor();
-  await second.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await second.getByRole("button", { name: "Send 21 sats" }).click();
+  await second.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await second.getByRole("button", { name: "Send 1 sat" }).click();
   await second.getByText("Waiting for the payment...").waitFor();
   w.payLastOrder(ONE);
   await second.getByText("Your Zap has arrived").waitFor();
-  assert.equal(await text(second, ".dialog-list .card.just-arrived .amount .number"), "21");
+  assert.equal(await text(second, ".dialog-list .card.just-arrived .amount .number"), "1");
   await second.locator(".dialog-list .card").nth(1).waitFor();
   assert.equal(await second.locator(".dialog-list .card").count(), 2);
   await second.context().close();
@@ -1243,14 +1243,14 @@ test("doesn't load received Zaps while opening directly to send, until the list 
   });
   await third.click("#open");
   await third.getByText("alice@good.wallet.test").waitFor();
-  await third.getByRole("radio", { name: "21 sats", exact: true }).check();
-  await third.getByRole("button", { name: "Send 21 sats" }).click();
+  await third.getByRole("radio", { name: "1 sat", exact: true }).check();
+  await third.getByRole("button", { name: "Send 1 sat" }).click();
   await third.getByRole("button", { name: "Pay with the browser wallet" }).click();
   await third.getByText("Payment sent. Waiting for the Zap to arrive...").waitFor();
   await third.locator(".dialog-list .card").waitFor();
   w3.payLastOrder(ONE);
   await third.getByText("Your Zap has arrived").waitFor();
-  assert.equal(await text(third, ".dialog-list .card.just-arrived .amount .number"), "21");
+  assert.equal(await text(third, ".dialog-list .card.just-arrived .amount .number"), "1");
   await third.locator(".dialog-list .card").nth(1).waitFor();
   assert.equal(await third.locator(".dialog-list .card").count(), 2);
 });
@@ -1299,4 +1299,26 @@ test("closes the open dialog when another one is opened", async () => {
   await page.waitForTimeout(100);
   assert.equal(await page.locator("dialog[open]").count(), 1);
   await page.getByText("bob@other.wallet.test").waitFor();
+});
+
+test("starts the scale at 1 sat, and says what a wallet takes that wants more", async () => {
+  const w = world([zap(1000)]);
+  w.minSendable = 10_000;
+  const page = await w.page(browser, `<any-zap target="${npub}" relays="${ONE}"></any-zap>`);
+  await page.locator("any-zap .card .amount").getByText("1 sat", { exact: true }).waitFor();
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  assert.deepEqual(await page.locator(".stop").allInnerTexts(), ["1", "100", "200", "500", "1k", "2k", "5k", "10k"]);
+  assert.equal(await page.getByRole("button", { name: "Send 100 sats" }).count(), 1);
+  assert.equal(await text(page, ".draft .sats small"), "sats");
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
+  assert.equal(await text(page, ".draft .sats small"), "sat");
+  await page.getByRole("button", { name: "Send 1 sat", exact: true }).click();
+  await page.getByText("The recipient's wallet accepts 10 to 1,000,000 sats.").waitFor();
+  assert.deepEqual(w.orders, []);
+
+  // The amount can still be changed. Less than a wallet takes is never asked for.
+  await page.getByLabel("Amount in sats").fill("10");
+  await page.getByRole("button", { name: "Send 10 sats" }).click();
+  await page.locator(".invoice-view").getByText("10 sats").waitFor();
 });

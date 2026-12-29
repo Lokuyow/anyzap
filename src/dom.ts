@@ -36,6 +36,9 @@ export function parseNumber(text: string): number {
   return /^\d+$/.test(digits) ? Number(digits) : NaN;
 }
 
+/** "1 sat", but "21 sats". Takes what `formatNumber` returns. */
+export const unitOf = (sats: number | string): string => (String(sats) === "1" ? "sat" : "sats");
+
 export const formatSats = (msats: number): string => formatNumber(Math.floor(msats / 1000));
 
 const UNITS: ReadonlyArray<readonly [Intl.RelativeTimeFormatUnit, number]> = [

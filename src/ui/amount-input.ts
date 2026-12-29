@@ -1,9 +1,10 @@
-import { formatNumber, h, parseNumber } from "../dom.ts";
+import { formatNumber, h, parseNumber, unitOf } from "../dom.ts";
 
 /** The large number on the card, which can be typed over. */
 export class AmountInput {
   readonly #onChange: () => void;
   readonly #copy = h("span", {});
+  readonly #unit = h("small", {}, "sats");
   readonly input = h("input", {
     type: "text",
     name: "amount",
@@ -19,7 +20,7 @@ export class AmountInput {
     const { input } = this;
     input.setAttribute("aria-label", label);
     this.#copy.setAttribute("aria-hidden", "true");
-    this.element = h("label", { class: "sats" }, h("span", { class: "typed" }, this.#copy, input), h("small", {}, "sats"));
+    this.element = h("label", { class: "sats" }, h("span", { class: "typed" }, this.#copy, input), this.#unit);
     input.addEventListener("input", (event) => {
       // An input method for Japanese is still at work on the digits.
       if (!(event as InputEvent).isComposing) this.#group();
@@ -59,6 +60,7 @@ export class AmountInput {
 
   #fit(): void {
     this.#copy.textContent = this.input.value;
+    this.#unit.textContent = unitOf(this.sats);
     this.element.classList.toggle("is-long", this.input.value.length > 7);
   }
 }

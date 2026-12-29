@@ -1,5 +1,5 @@
 import { AMOUNT_CLASSES, ROW_ZAPS } from "../config.ts";
-import { formatSats, h } from "../dom.ts";
+import { formatSats, h, unitOf } from "../dom.ts";
 import type { ZapReceipt } from "../zap.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 import type { CardContext } from "./card.ts";
@@ -32,7 +32,7 @@ export class PageRow implements ReceivedView {
     const { profiles, relays, amountColors, text, signal } = this.#context;
     const picture = avatar(24);
     const color = amountColors && AMOUNT_CLASSES.find(([minimum]) => msats / 1000 >= minimum)?.[1];
-    const chip = h("span", { class: `chip ${color || ""}` }, picture, formatSats(msats), h("span", { class: "said" }, " sats"));
+    const chip = h("span", { class: `chip ${color || ""}` }, picture, formatSats(msats), h("span", { class: "said" }, ` ${unitOf(formatSats(msats))}`));
     const showName = (name: string) => {
       picture.alt = name;
       chip.title = name;

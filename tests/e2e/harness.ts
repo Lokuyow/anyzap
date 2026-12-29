@@ -61,6 +61,8 @@ export class World {
   documentDelayMs = 0;
   /** The Zap requests that the wallet got, with the invoice it made for each. */
   readonly orders: Array<{ host: string; request: NostrEvent; invoice: string }> = [];
+  /** The least that the wallets take, in millisats. */
+  minSendable = 1000;
   /** Number of LNURL-pay metadata fetches received by the test wallets. */
   lnurlRequests = 0;
   /** What the relays were asked, and how often each was connected to. */
@@ -113,7 +115,7 @@ export class World {
         return json({
           tag: "payRequest",
           callback: `https://${url.host}/callback`,
-          minSendable: 1000,
+          minSendable: this.minSendable,
           maxSendable: 1_000_000_000,
           commentAllowed: 100,
           allowsNostr: true,

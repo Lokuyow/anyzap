@@ -1,7 +1,7 @@
 import { queryProfile } from "nostr-tools/nip05";
 import { nprofileEncode, npubEncode } from "nostr-tools/nip19";
 import { amountClasses } from "../config.ts";
-import { formatAge, formatNumber, h } from "../dom.ts";
+import { formatAge, formatSats, h, unitOf } from "../dom.ts";
 import type { ProfileStore } from "../profiles.ts";
 import { referenceUrl, type Reference, type ReferenceLoader } from "../references.ts";
 import { shorten } from "../target.ts";
@@ -38,6 +38,7 @@ export class ZapCard {
     this.receipt = receipt;
     this.#context = context;
     const { sender, comment, msats, createdAt } = receipt;
+    const amount = formatSats(msats);
     const { text, language } = context;
 
     const picture = avatar(44);
@@ -69,7 +70,7 @@ export class ZapCard {
           icon,
           h("div", { class: "sender" }, name, h("div", { class: "sender-details" }, time, this.#mark, id)),
         ),
-        h("div", { class: "amount" }, h("span", { class: "number" }, formatNumber(Math.floor(msats / 1000))), h("small", {}, " sats")),
+        h("div", { class: "amount" }, h("span", { class: "number" }, amount), h("small", {}, ` ${unitOf(amount)}`)),
       ),
       comment ? h("p", { class: "comment" }, comment) : undefined,
       this.#createReference(),
