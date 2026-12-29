@@ -530,7 +530,7 @@ header {
 .scale {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--stops), minmax(0, 1fr));
   margin: 0;
   padding: 0;
   border: none;
@@ -598,7 +598,7 @@ header {
 .knob {
   position: absolute;
   top: 2px;
-  left: calc((var(--at) + 0.5) * 12.5%);
+  left: calc((var(--at) + 0.5) * 100% / var(--stops));
   width: 28px;
   height: 28px;
   margin-left: -14px;
