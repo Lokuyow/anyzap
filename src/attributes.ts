@@ -18,24 +18,14 @@ export const ATTRIBUTES = [
   "lang",
 ] as const;
 
-/**
- * Whether the element opens the dialog when it is pressed.
- *
- * Buttons made for nostr-zap-view 1 and nostr-zap work too. If one of those scripts is on the page
- * as well, its buttons are left to it, because otherwise two dialogs would open.
- */
+/** Whether the element opens the dialog when it is pressed. */
 export function isButton(element: Element): boolean {
-  if (element.localName === TAG) return false;
-  if (element.hasAttribute("data-anyzap-target")) return true;
-  // nostr-zap-view 1 leaves this mark on every button that it handles.
-  if (element.hasAttribute("data-nzv-id")) return !element.hasAttribute("data-zap-view-id");
-  return element.hasAttribute("data-npub") && !window.nostrZap;
+  return element.localName !== TAG && element.hasAttribute("data-anyzap-target");
 }
 
 /** Reads what an element says about its Zaps. */
 export function readOptions(element: Element): ZapDialogOptions {
   const isTag = element.localName === TAG;
-  if (!isTag && !element.hasAttribute("data-anyzap-target")) return readOldOptions(element);
 
   const read = (name: (typeof ATTRIBUTES)[number]) => readAttribute(element, isTag ? name : `data-anyzap-${name}`);
   const target = read("target");
@@ -48,30 +38,12 @@ export function readOptions(element: Element): ZapDialogOptions {
     to: read("to"),
     relays: read("relays")?.split(","),
     heading: read("heading"),
-    view: isView(view) ? view : "list",
+    view: isView(view) ? view : "send",
     amountColors: read("amount-colors") !== "false",
     anonymous: anonymous !== null && anonymous !== "false",
     lang: read("lang"),
     color: read("color"),
     theme: theme === "light" || theme === "dark" ? theme : undefined,
-  };
-}
-
-/** Reads the attributes of nostr-zap-view 1 (data-nzv-id) and nostr-zap (data-npub). */
-function readOldOptions(element: Element): ZapDialogOptions {
-  const read = (name: string) => readAttribute(element, `data-${name}`);
-  const viewed = read("nzv-id");
-  const target = viewed ?? read("naddr") ?? read("note-id") ?? read("npub");
-  if (!target) throw new Error("The element names nothing to zap");
-  return {
-    target,
-    to: read("npub"),
-    relays: (read("relay-urls") ?? read("relays"))?.split(","),
-    heading: read("title"),
-    view: viewed ? "list" : "send",
-    amountColors: read("zap-color-mode")?.toLowerCase() !== "false",
-    anonymous: read("anon") === "true",
-    color: read("button-color"),
   };
 }
 
