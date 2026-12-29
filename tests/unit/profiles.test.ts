@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PROFILE_RELAYS } from "../../src/config.ts";
 import { parseProfile, ProfileStore, readRelays, supersedes, writeRelays } from "../../src/profiles.ts";
+import type { NostrEvent } from "../../src/types.ts";
 import { person, profileEvent, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
@@ -234,4 +235,39 @@ test("the newer one wins between a cached profile and one that the page supplies
     store.offer(profileEvent(alice, { name: "supplied" }, created_at));
     assert.equal(store.get(alice.pubkey)?.name, expected);
   }
+});
+
+test("a saved profile gets no newer when no relay sends it", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const alice = person();
+  const cachedAt = Date.now() - 60_000;
+  const saved = { profile: { id: "aa", createdAt: 1000, value: { name: "Saved" } }, thorough: true, cachedAt };
+  const answers: Array<[Record<string, { events: NostrEvent[] }>, boolean]> = [
+    [{}, false],
+    // An answer without the profile is no better than none.
+    [{ [fast]: { events: [] } }, false],
+    [{ [fast]: { events: [profileEvent(alice, { name: "Older" }, 500)] } }, true],
+  ];
+  for (const [relays, isFound] of answers) {
+    const cache = new PersistentCache(undefined);
+    cache.setProfile(alice.pubkey, saved);
+    const store = new ProfileStore(fakeClient(relays).client, cache);
+    assert.equal(await store.load(alice.pubkey, [], { force: true }), isFound);
+    // It can be shown all the same.
+    assert.equal(store.get(alice.pubkey)?.name, "Saved");
+    assert.equal(cache.getProfile(alice.pubkey)!.cachedAt > cachedAt, isFound);
+  }
+});
+
+test("doesn't ask again at once for a profile that no relay has", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [] } });
+  const store = new ProfileStore(client);
+  assert.equal(await store.load(alice.pubkey), false);
+  const count = requests.length;
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(await store.load(alice.pubkey, [], { fast: true }), false);
+  assert.equal(requests.length, count);
+  assert.equal(await store.load(alice.pubkey, [], { force: true }), false);
+  assert.ok(requests.length > count);
 });

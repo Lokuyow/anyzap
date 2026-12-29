@@ -101,11 +101,12 @@ interface Batch {
   relays: Set<string>;
   preferRelays: boolean;
   started: boolean;
-  settled: Promise<void>;
+  /** Resolves to the people whose profile a relay sent. */
+  settled: Promise<Set<string>>;
 }
 
 interface InFlight {
-  promise: Promise<void>;
+  promise: Promise<boolean>;
   batch: Batch;
   thorough: boolean;
 }
@@ -146,6 +147,8 @@ export class ProfileStore {
   readonly #loading = new Map<string, InFlight>();
   readonly #loadedAt = new Map<string, number>();
   readonly #thoroughLoadedAt = new Map<string, number>();
+  /** When no relay sent the profile. That says nothing about the one that is known already. */
+  readonly #missed = new Map<string, { at: number; thorough: boolean }>();
   readonly #batches = new Map<string, Batch>();
 
   constructor(client: RelayClient, cache?: PersistentCache) {
@@ -179,8 +182,10 @@ export class ProfileStore {
    * Looks the profile up. Resolves once every relay asked has answered or timed out, so
    * `get` then returns the newest version that any of them holds. `relays` are asked next to
    * the usual ones for profiles (or first when `preferRelays` is set).
+   *
+   * Resolves to false if no relay sent any version. What `get` returns then can be out of date.
    */
-  load(pubkey: string, relays: string[] = [], options: ProfileLoadOptions = {}): Promise<void> {
+  load(pubkey: string, relays: string[] = [], options: ProfileLoadOptions = {}): Promise<boolean> {
     const { force = false, fast = false, preferRelays = false } = options;
     this.#hydrate(pubkey);
 
@@ -193,7 +198,7 @@ export class ProfileStore {
         for (const relay of relays) loading.batch.relays.add(relay);
         return loading.promise;
       }
-      return loading.promise.catch(() => {}).then(() => this.load(pubkey, relays, options));
+      return loading.promise.catch(() => false).then(() => this.load(pubkey, relays, options));
     }
 
     if (!force) {
@@ -202,7 +207,9 @@ export class ProfileStore {
       const checkedAt = fast
         ? Math.max(this.#loadedAt.get(pubkey) ?? -Infinity, this.#thoroughLoadedAt.get(pubkey) ?? -Infinity)
         : (this.#thoroughLoadedAt.get(pubkey) ?? -Infinity);
-      if (Date.now() - checkedAt < ttl) return Promise.resolve();
+      if (Date.now() - checkedAt < ttl) return Promise.resolve(true);
+      const missed = this.#missed.get(pubkey);
+      if (missed && (fast || missed.thorough) && Date.now() - missed.at < FRESH_MS) return Promise.resolve(false);
     }
 
     const usePreferred = preferRelays && relays.length > 0;
@@ -212,12 +219,21 @@ export class ProfileStore {
     if (!fast) batch.thorough.add(pubkey);
     for (const relay of relays) batch.relays.add(relay);
 
-    const settled = batch.settled.finally(() => {
-      if (this.#loading.get(pubkey)?.batch === batch) this.#loading.delete(pubkey);
-      const now = Date.now();
-      this.#loadedAt.set(pubkey, now);
-      if (batch.thorough.has(pubkey)) this.#thoroughLoadedAt.set(pubkey, now);
-    });
+    const settled = batch.settled
+      .finally(() => {
+        if (this.#loading.get(pubkey)?.batch === batch) this.#loading.delete(pubkey);
+      })
+      .then((found) => {
+        const now = Date.now();
+        const thorough = batch.thorough.has(pubkey);
+        if (!found.has(pubkey)) {
+          this.#missed.set(pubkey, { at: now, thorough });
+          return false;
+        }
+        this.#loadedAt.set(pubkey, now);
+        if (thorough) this.#thoroughLoadedAt.set(pubkey, now);
+        return true;
+      });
     this.#loading.set(pubkey, { promise: settled, batch, thorough: batch.thorough.has(pubkey) });
     return settled;
   }
@@ -270,7 +286,7 @@ export class ProfileStore {
       relays: new Set(),
       preferRelays,
       started: false,
-      settled: Promise.resolve(),
+      settled: Promise.resolve(new Set()),
     };
     batch.settled = new Promise<void>((resolve) => setTimeout(resolve, BATCH_DELAY_MS)).then(() => {
       batch.started = true;
@@ -286,8 +302,22 @@ export class ProfileStore {
     thoroughAuthors: Set<string>,
     extraRelaysInput: string[],
     preferRelays: boolean,
-  ): Promise<void> {
+  ): Promise<Set<string>> {
     const asked = new Set<string>(); // "relay pubkey"
+    const found = new Set<string>();
+    const lists = new Set<string>();
+    const take = (event: NostrEvent) => {
+      if (event.kind === 0) found.add(event.pubkey);
+      if (event.kind === 10002) lists.add(event.pubkey);
+      this.#offer(event);
+    };
+    const finish = () => {
+      this.#persist(
+        authors.filter((author) => found.has(author) || (lists.has(author) && !this.#newest.has(author))),
+        thoroughAuthors,
+      );
+      return found;
+    };
     const extraRelays = new Set<string>();
     const followUps: Promise<unknown>[] = [];
     let targetAuthors = authors;
@@ -296,14 +326,13 @@ export class ProfileStore {
     if (preferRelays && extraRelaysInput.length > 0) {
       const preferred = cleanRelays(extraRelaysInput);
       const hasThorough = authors.some((author) => thoroughAuthors.has(author));
-      await this.#collectWithSettle(preferred, authors, !hasThorough, () => {});
+      await this.#collectWithSettle(preferred, authors, !hasThorough, take);
       for (const relay of preferred) {
         for (const author of authors) asked.add(`${relay} ${author}`);
       }
       targetAuthors = authors.filter((author) => !this.#newest.has(author) || thoroughAuthors.has(author));
       if (targetAuthors.length === 0) {
-        this.#persist(authors, thoroughAuthors);
-        return;
+        return finish();
       }
       relays = cleanRelays(PROFILE_RELAYS.filter((relay) => !preferred.includes(relay)));
     }
@@ -327,7 +356,7 @@ export class ProfileStore {
         extraRelays.add(relay);
         for (const pubkey of pubkeys) asked.add(`${relay} ${pubkey}`);
         followUps.push(
-          this.#client.collect([relay], { kinds: [0, 10002], authors: pubkeys }, (event) => this.#offer(event), {
+          this.#client.collect([relay], { kinds: [0, 10002], authors: pubkeys }, take, {
             timeoutMs: RELAY_TIMEOUT_MS,
           }),
         );
@@ -336,6 +365,7 @@ export class ProfileStore {
 
     const hasThorough = targetAuthors.some((author) => thoroughAuthors.has(author));
     await this.#collectWithSettle(relays, targetAuthors, !hasThorough, (event) => {
+      take(event);
       // Don't wait for the slowest relay before asking the write relays.
       if (event.kind === 10002) {
         const needsWrite = thoroughAuthors.has(event.pubkey) || !this.#newest.has(event.pubkey);
@@ -346,7 +376,7 @@ export class ProfileStore {
     clearTimeout(timer);
     askWriteRelays();
     await Promise.all(followUps);
-    this.#persist(authors, thoroughAuthors);
+    return finish();
   }
 
   async #collectWithSettle(
@@ -367,7 +397,6 @@ export class ProfileStore {
         relays,
         { kinds: [0, 10002], authors },
         (event) => {
-          this.#offer(event);
           onEvent(event);
           maybeSettle();
         },
@@ -393,6 +422,12 @@ export class ProfileStore {
         cachedAt: now,
       });
     }
+  }
+
+  /** The id of the event that `get` returns the profile from. */
+  idOf(pubkey: string): string | undefined {
+    this.#hydrate(pubkey);
+    return this.#newest.get(pubkey)?.event.id;
   }
 
   /** Offers an externally supplied kind 0 or kind 10002 event if its signature is valid. */

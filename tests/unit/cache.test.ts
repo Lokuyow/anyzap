@@ -193,3 +193,13 @@ test("adding receipts doesn't claim that more has been read than before", () => 
   // Nothing has been read for certain, so the next visit starts from the newest.
   assert.equal(cache.getFeed("unread", 60_000)!.until, undefined);
 });
+
+test("remembers that some relays didn't answer, also when a receipt is added", () => {
+  const { storage } = memoryStorage();
+  new PersistentCache(storage).setFeed("some", { receipts: [receipt("a", 2)], isDone: true, relays: [], isPartial: true }, Date.now() - 1000);
+  const cache = new PersistentCache(storage);
+  const { cachedAt } = cache.getFeed("some", 60_000)!;
+  cache.addReceipt("some", receipt("b", 3));
+  const { isPartial, cachedAt: after, receipts } = new PersistentCache(storage).getFeed("some", 60_000)!;
+  assert.deepEqual([isPartial, after, receipts.length], [true, cachedAt, 2]);
+});

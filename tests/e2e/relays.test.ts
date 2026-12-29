@@ -447,3 +447,201 @@ test("adds a payment to the cached list once, when it is made before the list wa
   await page.locator("any-zap .card").getByText("21 sats").waitFor();
   assert.equal(await page.locator("any-zap .card").count(), 2);
 });
+
+/** Makes what the browser has saved older than the time for which it isn't read again. */
+const ageFeeds = (page: Page) =>
+  page.evaluate(() => {
+    const feeds = JSON.parse(localStorage.getItem("anyzap:v2:feeds")!);
+    for (const feed of Object.values<any>(feeds)) feed.cachedAt -= 10 * 60 * 1000;
+    localStorage.setItem("anyzap:v2:feeds", JSON.stringify(feeds));
+  });
+
+const allDown = (w: World, down: boolean) => Object.values(w.relays).forEach((relay) => (relay.down = down));
+
+const pressSend = async (page: Page) => {
+  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.locator(".send-view .zap-button").click();
+};
+
+test("doesn't pay the saved address when no relay sends the recipient's profile", async () => {
+  const w = world([LIST], { [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(400);
+  const zapButton = page.locator("any-zap .zap-button");
+  const refuses = async () => {
+    await zapButton.click();
+    await page.getByText("Couldn't find the recipient's profile").waitFor();
+    // The saved profile can still be shown.
+    await page.locator(".recipient-name").getByText("Alice").waitFor();
+    assert.equal(await page.getByText("alice@good.wallet.test").count(), 0);
+    assert.equal(await page.locator(".send-view .zap-button").isDisabled(), true);
+    assert.equal(w.orders.length, 0);
+    await page.locator(".close-button").click();
+  };
+
+  allDown(w, true);
+  await page.reload();
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await refuses();
+
+  // Relays that answer, but don't have the profile, say nothing about it either.
+  allDown(w, false);
+  const { events } = w.relays[PROFILES]!;
+  w.relays[PROFILES]!.events = [];
+  await refuses();
+
+  w.relays[PROFILES]!.events = events;
+
+  // The saved address is there at once, and can be pressed before it is known that no relay answers.
+  w.relays[PROFILES]!.silent = true;
+  await zapButton.click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await pressSend(page);
+  await page.getByText("Couldn't find the recipient's profile").waitFor();
+  assert.equal(w.orders.length, 0);
+  await page.locator(".close-button").click();
+
+  w.relays[PROFILES]!.silent = false;
+  await zapButton.click();
+  await send(page, w);
+  assert.equal(w.orders.length, 1);
+});
+
+test("pays the saved address when the relays only have older profiles", async () => {
+  const w = world();
+  const page = await w.page(browser, button());
+  await page.locator("#open").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(400);
+  w.relays[PROFILES]!.events = [profileEvent(alice, { name: "Alice", lud16: "alice@old.wallet.test" }, 1)];
+  await page.reload();
+  await send(page, w);
+  assert.deepEqual(w.orders.map(({ host }) => host), ["good.wallet.test"]);
+});
+
+test("pays a profile that the page supplies without a relay, unless a newer one is saved", async () => {
+  const w = world();
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.waitForTimeout(600);
+  allDown(w, true);
+  await page.reload();
+  const open = (created_at: number, lud16: string) =>
+    page.evaluate(
+      (options) => (window as any).anyzap.openZapDialog(options),
+      { target: npub, view: "send", profile: profileEvent(alice, { name: "Alice", lud16 }, created_at) },
+    );
+  await open(1, "alice@old.wallet.test");
+  await page.getByText("Couldn't find the recipient's profile").waitFor();
+  assert.equal(await page.locator(".send-view .zap-button").isDisabled(), true);
+  await page.locator(".close-button").click();
+
+  await open(now(), "alice@new.wallet.test");
+  await page.getByText("alice@new.wallet.test").waitFor();
+  await pressSend(page);
+  await page.locator(".invoice-view").waitFor();
+  assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
+});
+
+test("doesn't use the saved answer of a wallet that can't be reached to pay", async () => {
+  const w = world();
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.waitForTimeout(600);
+  assert.equal(w.lnurlRequests, 1);
+  await page.route(/lnurlp/, (route) => route.abort());
+  await page.reload();
+  await page.locator("any-zap .zap-button").click();
+  await page.getByText("Couldn't reach the recipient's Lightning wallet").waitFor();
+  assert.equal(await page.locator(".send-view .zap-button").isDisabled(), true);
+  assert.equal(w.orders.length, 0);
+});
+
+test("the saved list gets no newer when no relay answers", async () => {
+  const w = world([LIST], { [DEFAULT]: { events: [zap(6_000, { created_at: now() - 60 })] } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(400);
+  const before = await cachedFeeds(page);
+  const dates = async () => (await cachedFeeds(page)).map(({ cachedAt }) => cachedAt);
+
+  allDown(w, true);
+  await page.locator("any-zap").evaluate((node) => (node as any).open("list"));
+  await page.locator(".dialog-list .amount").getByText(/^6$/).waitFor();
+  await page.waitForTimeout(800);
+  assert.deepEqual(await dates(), before.map(({ cachedAt }) => cachedAt));
+
+  // The same for the list in the page, once it is old enough to be read again.
+  await ageFeeds(page);
+  await page.reload();
+  await page.locator("any-zap .card").getByText("6 sats").waitFor();
+  await page.waitForTimeout(800);
+  assert.deepEqual(await dates(), before.map(({ cachedAt }) => cachedAt - 10 * 60 * 1000));
+});
+
+for (const place of ["page", "dialog"]) {
+  test(`reads a relay that didn't answer before, though the saved list is new (${place})`, async () => {
+    const newest = Array.from({ length: 8 }, (_, index) => zap(10_000 + index * 1000, { created_at: now() - 5000 - index }));
+    for (const events of [[], newest]) {
+      const missed = zap(9_000, { created_at: now() - 3000 });
+      for (const relay of [DEFAULT_RELAYS[1]!, IN]) {
+        const w = world([LIST], { [DEFAULT]: { events }, [relay]: { events: [missed], down: true } });
+        const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+        await page.waitForTimeout(1200);
+        assert.equal(await page.locator("any-zap .card").getByText("9 sats").count(), 0);
+        assert.equal((await cachedFeeds(page)).length, 1);
+
+        w.relays[relay]!.down = false;
+        if (place === "page") {
+          await page.reload();
+          await page.locator("any-zap .card").getByText("9 sats").waitFor();
+        } else {
+          await page.locator("any-zap").evaluate((node) => (node as any).open("list"));
+          await page.locator(".dialog-list .amount").getByText(/^9$/).waitFor();
+        }
+        // Now all of them have answered, so the next visit asks nobody.
+        await page.waitForTimeout(400);
+        w.asked.length = 0;
+        await page.reload();
+        await page.locator("any-zap .card").getByText("9 sats").waitFor();
+        await page.waitForTimeout(400);
+        assert.deepEqual(w.asked, []);
+        await page.context().close();
+      }
+    }
+  });
+}
+
+test("adds new Zaps to a saved list that is old, though it has more than the page shows", async () => {
+  const w = world([LIST], {
+    [DEFAULT]: { events: Array.from({ length: 8 }, (_, index) => zap(10_000 + index * 1000, { created_at: now() - 100 - index })) },
+  });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  await page.locator("any-zap .card").getByText("10 sats").waitFor();
+  await page.waitForTimeout(400);
+  await ageFeeds(page);
+  w.relays[DEFAULT]!.events.push(zap(9_000, { created_at: now() - 5 }));
+  await page.reload();
+  await page.locator("any-zap .card").getByText("9 sats").waitFor();
+});
+
+test("keeps a payment in the saved list when the page loads older Zaps afterwards", async () => {
+  const old = Array.from({ length: 100 }, (_, index) => zap(1_000_000 + index * 1000, { created_at: now() - 100 - index * 100 }));
+  const w = world([LIST], { [DEFAULT]: { events: old } });
+  const page = await w.page(browser, `<any-zap target="${npub}"></any-zap>`);
+  const cards = page.locator("any-zap .cards .card");
+  await cards.nth(4).waitFor();
+  await page.waitForTimeout(400);
+  await page.locator("any-zap .zap-button").click();
+  await send(page, w);
+  w.payLastOrder(IN);
+  await page.getByText("Your Zap has arrived").waitFor();
+  await page.locator(".close-button").click();
+  for (const count of [15, 25, 35, 45, 55, 65, 75]) {
+    await page.locator("any-zap .more").getByText("Show more").click();
+    await cards.nth(count - 1).waitFor();
+  }
+  await page.waitForTimeout(400);
+  await page.reload();
+  await cards.nth(4).waitFor();
+  assert.deepEqual((await cards.locator(".amount .number").allInnerTexts()).slice(0, 2), ["21", "1,000"]);
+});

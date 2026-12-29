@@ -229,8 +229,8 @@ class Widget {
         cachedRecipient && provider ? { pubkey: cachedRecipient, signer: provider.nostrPubkey } : undefined;
       const isFresh = Date.now() - cached.cachedAt < FEED_CACHE_TTL_MS;
 
-      if (isFresh) {
-        this.#cachedSeed = cached;
+      if (isFresh) this.#cachedSeed = cached;
+      if (isFresh && !cached.isPartial) {
         if (cachedPayee) {
           this.#payee = cachedPayee;
           this.#onPayee();
@@ -253,9 +253,9 @@ class Widget {
       }
     }
 
-    this.#startFeed();
+    this.#startFeed(this.#cachedSeed);
     this.#startRecipient();
-    void this.#fill();
+    void this.#fill(true);
   }
 
   #startFeed(seed?: CachedFeed): ZapFeed {
@@ -300,7 +300,7 @@ class Widget {
           this.#inbox = readRelays(list);
           if (!this.#feed?.addRelays(this.#inbox)) return;
           if (this.#state === "loading") this.#hasMoreRelays = true;
-          else void this.#fill();
+          else void this.#fill(true);
         },
         // The dialog says what is wrong with the recipient.
         onError: () => this.#setPayee(null),
@@ -324,14 +324,16 @@ class Widget {
     if (!this.#feedKey || !this.#feed || (this.#state !== "more" && this.#state !== "end")) return;
     const snap = this.#feed.snapshot();
     if (!snap) return;
-    sharedStores().cache.setFeed(this.#feedKey, {
-      ...snap,
-      recipient: this.#payee?.pubkey ?? this.#explicitRecipient,
-    });
+    const recipient = this.#payee?.pubkey ?? this.#explicitRecipient;
+    // The dialog adds Zaps that this feed doesn't know of.
+    sharedStores().cache.setFeed(this.#feedKey, { ...snap, receipts: this.#receipts, recipient }, snap.cachedAt);
   }
 
-  /** Loads pages until there is more to show than there is room for, but not endlessly. */
-  async #fill(): Promise<void> {
+  /**
+   * Loads pages until there is more to show than there is room for, but not endlessly. With
+   * `hasUnread` it loads at least one, because relays can have newer Zaps than those that are shown.
+   */
+  async #fill(hasUnread = false): Promise<void> {
     const feed = this.#feed ?? this.#startFeed(this.#cachedSeed);
     this.#cachedSeed = undefined;
     this.#pendingDoneState = undefined;
@@ -340,8 +342,9 @@ class Widget {
     this.#state = "loading";
     this.#render();
     let state: Received["state"] = "more";
-    for (let page = 0; page < MAX_PAGES_AT_ONCE && this.#verified.length <= this.#view!.limit; page++) {
-      this.#hasMoreRelays = false;
+    for (let page = 0; page < MAX_PAGES_AT_ONCE; page++) {
+      if (!hasUnread && !this.#hasMoreRelays && this.#verified.length > this.#view!.limit) break;
+      hasUnread = this.#hasMoreRelays = false;
       state = await feed.loadMore().catch((error: unknown) => {
         this.#failure = explain(error, this.#text);
         return "failed" as const;

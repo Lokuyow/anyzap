@@ -197,3 +197,57 @@ test("a snapshot goes no further than every relay has been read", async () => {
   const all = [...busy.slice(broken.length), ...sparse].map(({ id }) => id).sort();
   assert.deepEqual([...snap.receipts.map(({ id }) => id), ...rest].sort(), all);
 });
+
+test("a snapshot is as old as what was read from the relays, not as the last answer", async () => {
+  const relays: Record<string, { events: NostrEvent[]; delayMs?: number }> = {
+    "wss://a.test": { events: Array.from({ length: PAGE_SIZE + 5 }, (_, index) => zapAt(2000 - index)) },
+  };
+  const { client } = fakeClient(relays);
+  const first = new ZapFeed(client, target, ["wss://a.test"], () => {});
+  assert.equal(await first.loadMore(), "more");
+  const snap = first.snapshot()!;
+  assert.ok(Date.now() - snap.cachedAt < 1000);
+
+  // An older page says nothing about newer Zaps, and nor does a relay that is gone.
+  for (const isGone of [false, true]) {
+    if (isGone) delete relays["wss://a.test"];
+    const next = new ZapFeed(client, target, ["wss://a.test"], () => {}, { ...snap, cachedAt: 5000 });
+    assert.equal(next.snapshot()!.cachedAt, 5000);
+    assert.equal(await next.loadMore(), isGone ? "unreachable" : "end");
+    assert.equal(next.snapshot()!.cachedAt, 5000);
+  }
+});
+
+test("a snapshot names only the relays that answered, so that the others are read from the start later", async () => {
+  const [a, b, c] = ["wss://a.test", "wss://b.test", "wss://c.test"] as const;
+  const relays: Record<string, { events: NostrEvent[] }> = { [a]: { events: [zapAt(300)] } };
+  const { client } = fakeClient(relays);
+  const first = new ZapFeed(client, target, [a, b], () => {});
+  first.addRelays([c]);
+  assert.equal(await first.loadMore(), "end");
+  const snap = first.snapshot()!;
+  assert.deepEqual([snap.relays, snap.isPartial], [[a], true]);
+
+  const missed = [zapAt(200), zapAt(100)];
+  relays[b] = { events: [missed[0]!] };
+  relays[c] = { events: [missed[1]!] };
+  const seen: string[] = [];
+  const next = new ZapFeed(client, target, [a, b], ({ id }) => seen.push(id), snap);
+  next.addRelays([c]);
+  assert.equal(await next.loadMore(), "end");
+  assert.deepEqual(seen.sort(), missed.map(({ id }) => id).sort());
+  assert.deepEqual([next.snapshot()!.relays.sort(), next.snapshot()!.isPartial], [[a, b, c], false]);
+});
+
+test("a relay that stops answering halfway is no longer named", async () => {
+  const [a, b] = ["wss://a.test", "wss://b.test"] as const;
+  const many = (from: number) => Array.from({ length: PAGE_SIZE * 2 }, (_, index) => zapAt(from - index * 2));
+  const relays: Record<string, { events: NostrEvent[] }> = { [a]: { events: many(3000) }, [b]: { events: many(3001) } };
+  const { client } = fakeClient(relays);
+  const feed = new ZapFeed(client, target, [a, b], () => {});
+  assert.equal(await feed.loadMore(), "more");
+  assert.deepEqual(feed.snapshot()!.relays, [a, b]);
+  delete relays[b];
+  await feed.loadMore();
+  assert.deepEqual([feed.snapshot()!.relays, feed.snapshot()!.isPartial], [[a], true]);
+});

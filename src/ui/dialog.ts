@@ -178,13 +178,15 @@ export class ZapDialog implements ZapDialogHandle {
       this.#announce(text.sent);
       this.#focus();
     });
-    if (options.profile && options.profile.kind === 0) profiles.offer(options.profile);
+    const { profile } = options;
+    const hasProfile = profile?.kind === 0 && profiles.offer(profile);
     this.#recipient = new Recipient({
       client,
       profiles,
       cache,
       target,
       event: options.event,
+      profileId: hasProfile ? profile.id : undefined,
       pubkey: recipient,
       relays: configured,
       force: true,
@@ -357,10 +359,8 @@ export class ZapDialog implements ZapDialogHandle {
     if (!this.#feedKey || !this.#listStarted) return;
     const snap = this.#feed.snapshot();
     if (!snap) return;
-    sharedStores().cache.setFeed(this.#feedKey, {
-      ...snap,
-      recipient: this.#recipientPubkey ?? this.#explicitRecipient,
-    });
+    const recipient = this.#recipientPubkey ?? this.#explicitRecipient;
+    sharedStores().cache.setFeed(this.#feedKey, { ...snap, recipient }, snap.cachedAt);
   }
 
   /** Watches for the receipt of an invoice. Renews the subscription in case a relay drops it. */

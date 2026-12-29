@@ -23,7 +23,10 @@ export interface CachedFeed {
   isDone: boolean;
   until?: number;
   relays: string[];
+  /** Some relays didn't answer, so that Zaps can be missing. */
+  isPartial?: boolean;
   recipient?: string;
+  /** When the newest of them were read from the relays. */
   cachedAt: number;
 }
 
@@ -128,6 +131,7 @@ export class PersistentCache {
       isDone,
       ...(until !== undefined ? { until } : {}),
       relays: [...new Set(feed.relays)],
+      ...(feed.isPartial ? { isPartial: true } : {}),
       ...(feed.recipient !== undefined ? { recipient: feed.recipient } : {}),
       cachedAt,
     };
@@ -151,6 +155,7 @@ export class PersistentCache {
         isDone: existing.isDone,
         until: existing.until,
         relays: existing.relays,
+        isPartial: existing.isPartial,
         recipient: existing.recipient,
       },
       existing.cachedAt,
@@ -392,6 +397,7 @@ function parseFeedEntry(value: unknown): CachedFeed | undefined {
     isDone: value.isDone,
     ...(value.until !== undefined ? { until: value.until } : {}),
     relays,
+    ...(value.isPartial === true ? { isPartial: true } : {}),
     ...(value.recipient !== undefined ? { recipient: value.recipient } : {}),
     cachedAt: value.cachedAt,
   };

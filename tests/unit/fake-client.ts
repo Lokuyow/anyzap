@@ -31,6 +31,7 @@ export function fakeClient(relays: Record<string, FakeRelay>) {
                 .sort((a, b) => b.created_at - a.created_at)
                 .slice(0, filter.limit)
                 .forEach(onEvent);
+              options?.onAnswer?.(url);
               resolve(true);
             }, relay.delayMs ?? 0);
             options?.signal?.addEventListener("abort", onAbort, { once: true });

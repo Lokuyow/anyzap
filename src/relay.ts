@@ -13,12 +13,13 @@ export interface RelayClient {
   /**
    * Streams stored events as they arrive. Resolves when every relay has sent EOSE, failed or
    * used up `timeoutMs`, or when `signal` aborts. Resolves to false if no relay answered.
+   * `onAnswer` is told of each relay that has sent all it has.
    */
   collect(
     relays: string[],
     filter: Filter,
     onEvent: (event: NostrEvent) => void,
-    options: { timeoutMs: number; signal?: AbortSignal },
+    options: { timeoutMs: number; signal?: AbortSignal; onAnswer?: (relay: string) => void },
   ): Promise<boolean>;
 
   /** Streams new events until the returned function is called. */
@@ -72,7 +73,7 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
   };
 
   return {
-    collect(relays, filter, onEvent, { timeoutMs, signal }) {
+    collect(relays, filter, onEvent, { timeoutMs, signal, onAnswer }) {
       if (relays.length === 0 || signal?.aborted) return Promise.resolve(false);
       const unique = [...new Set(relays)];
       acquire(unique);
@@ -113,7 +114,10 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
             // Also called when the relay fails, just before onclose.
             oneose: () =>
               queueMicrotask(() => {
-                answered ||= !failed;
+                if (!failed && !done) {
+                  answered = true;
+                  onAnswer?.(relay);
+                }
                 if (--waiting === 0) finish(answered);
               }),
             onclose: () => (failed = true),

@@ -21,7 +21,20 @@ export interface FeedSnapshot {
   receipts: ZapReceipt[];
   isDone: boolean;
   until?: number;
+  /** Only those that answered every time. The others have to be read from the start. */
   relays: string[];
+  /** Some relays aren't among them. */
+  isPartial: boolean;
+  /** When the newest receipts of these relays were read. For a seed that is when it was made. */
+  cachedAt: number;
+}
+
+/** What was read before, by an earlier feed. */
+interface Seeded {
+  relays: Set<string>;
+  until?: number;
+  isDone: boolean;
+  readAt: number;
 }
 
 /** Relays that are read together. */
@@ -30,6 +43,10 @@ interface Source {
   /** Everything newer than this has been read. Undefined before the first page. */
   until?: number;
   hasAnswered: boolean;
+  /** Those of the relays that answered for every page so far. Undefined before the first page. */
+  complete?: string[];
+  /** When its newest receipts were read. */
+  readAt?: number;
   /** There is nothing older, or the relays stopped answering. */
   isDone: boolean;
   /** The page that is on its way. Resolves to whether a relay answered. */
@@ -43,7 +60,7 @@ export class ZapFeed {
   #target: Target | undefined;
   /** More can be added while the first are being read. Each is read from its newest receipt on. */
   readonly #sources: Source[];
-  readonly #seeded: { relays: Set<string>; until?: number; isDone: boolean } | undefined;
+  readonly #seeded: Seeded | undefined;
   readonly #onReceipt: (receipt: ZapReceipt) => void;
   /** Event ids, and payments as "signer invoice". */
   readonly #seen = new Set<string>();
@@ -78,12 +95,12 @@ export class ZapFeed {
         this.#receipts.push(receipt);
       }
       const seededRelays = new Set(seed.relays);
-      this.#seeded = { relays: seededRelays, until: seed.until, isDone: seed.isDone };
+      this.#seeded = { relays: seededRelays, until: seed.until, isDone: seed.isDone, readAt: seed.cachedAt };
       const covered = relays.filter((relay) => seededRelays.has(relay));
       const uncovered = relays.filter((relay) => !seededRelays.has(relay));
       this.#sources = [];
       if (covered.length > 0) {
-        this.#sources.push({ relays: covered, until: seed.until, hasAnswered: true, isDone: seed.isDone });
+        this.#sources.push(this.#seededSource(this.#seeded, covered));
       }
       if (uncovered.length > 0 || this.#sources.length === 0) {
         this.#sources.push({ relays: uncovered.length > 0 ? uncovered : relays, hasAnswered: false, isDone: false });
@@ -93,6 +110,10 @@ export class ZapFeed {
     } else {
       this.#sources = [{ relays, hasAnswered: false, isDone: false }];
     }
+  }
+
+  #seededSource({ until, isDone, readAt }: Seeded, relays: string[]): Source {
+    return { relays, until, isDone, readAt, complete: relays, hasAnswered: true };
   }
 
   get #relays(): string[] {
@@ -110,7 +131,7 @@ export class ZapFeed {
     const freshAdded = seeded ? added.filter((relay) => !seeded.relays.has(relay)) : added;
 
     if (seededAdded.length > 0 && seeded) {
-      this.#sources.push({ relays: seededAdded, until: seeded.until, hasAnswered: true, isDone: seeded.isDone });
+      this.#sources.push(this.#seededSource(seeded, seededAdded));
     }
     if (freshAdded.length > 0) {
       const source: Source = { relays: freshAdded, hasAnswered: false, isDone: false };
@@ -124,19 +145,25 @@ export class ZapFeed {
 
   /** Returns a gap-free cacheable snapshot of the newest PAGE_SIZE receipts, if any source has answered. */
   snapshot(): FeedSnapshot | undefined {
-    if (!this.#sources.some((source) => source.hasAnswered)) return undefined;
+    const read = this.#sources.filter(({ hasAnswered }) => hasAnswered);
+    if (read.length === 0) return undefined;
     const sorted = [...this.#receipts].sort((a, b) => b.createdAt - a.createdAt);
-    const relays = [...new Set(this.#sources.filter((s) => s.hasAnswered || s.isDone).flatMap((s) => s.relays))];
+    const relays = [...new Set(read.flatMap(({ complete = [] }) => complete))];
+    const about = {
+      relays,
+      isPartial: this.#relays.some((relay) => !relays.includes(relay)),
+      cachedAt: Math.min(...read.map(({ readAt = 0 }) => readAt)),
+    };
     if (sorted.length > PAGE_SIZE) {
       const receipts = sorted.slice(0, PAGE_SIZE);
       // One relay can have been read less far than others, so go on from where all of them have been.
       const unfinished = this.#sources.filter(({ hasAnswered, isDone }) => hasAnswered && !isDone);
       const until = Math.max(receipts[PAGE_SIZE - 1]!.createdAt, ...unfinished.map(({ until = Infinity }) => until));
-      return { receipts, isDone: false, ...(Number.isFinite(until) ? { until } : {}), relays };
+      return { receipts, isDone: false, ...(Number.isFinite(until) ? { until } : {}), ...about };
     }
     const isDone = this.#sources.every((source) => source.isDone);
     const until = isDone || !Number.isFinite(this.#completeUntil) ? undefined : this.#completeUntil;
-    return { receipts: sorted, isDone, ...(until !== undefined ? { until } : {}), relays };
+    return { receipts: sorted, isDone, ...(until !== undefined ? { until } : {}), ...about };
   }
 
   /** Loads the next older page. Receipts are reported while it runs. Fails if the target can't be found. */
@@ -167,7 +194,10 @@ export class ZapFeed {
       }
       if (this.#abort.signal.aborted) return "end";
       // The list goes on without relays that don't answer, as long as others do.
-      for (const source of silent) source.isDone = true;
+      for (const source of silent) {
+        source.isDone = true;
+        source.complete = [];
+      }
     }
   }
 
@@ -180,6 +210,8 @@ export class ZapFeed {
     const { relays, until } = source;
     const page = new Map<string, number>();
     let foundNew = false;
+    const startedAt = Date.now();
+    const complete: string[] = [];
     const answered = await this.#client.collect(
       relays,
       { ...receiptFilter, limit: PAGE_SIZE, until },
@@ -187,10 +219,12 @@ export class ZapFeed {
         page.set(event.id, event.created_at);
         foundNew = this.#take(event) || foundNew;
       },
-      { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#abort.signal },
+      { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#abort.signal, onAnswer: (relay) => complete.push(relay) },
     );
     if (!answered) return false;
     source.hasAnswered = true;
+    source.readAt ??= startedAt;
+    source.complete = source.complete?.filter((relay) => complete.includes(relay)) ?? complete;
     if (page.size < PAGE_SIZE) {
       source.isDone = true;
       return true;
