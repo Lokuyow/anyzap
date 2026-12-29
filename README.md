@@ -203,6 +203,8 @@ npm run test:e2e   # in a browser, with relays and a wallet inside the test
 
 `npm run build` also writes `assets/site.js`, the script of the setup page, and `assets/login.js`, the same file as `dist/login.js`. GitHub Pages serves them from the repository, so commit them when they change. A test checks that.
 
+To raise the version, run `npm run bump:patch`, `bump:minor` or `bump:major` with nothing uncommitted. It runs the type check and the unit tests, writes the new version to `package.json` and `package-lock.json`, and makes a commit and a tag such as `v1.2.3`. It doesn't push or publish: do that with `git push --follow-tags` and `npm publish`.
+
 ## Credits
 
 anyzap grew out of [nostr-zap-view](https://github.com/Lokuyow/nostr-zap-view) by Lokuyow (MIT). How web pages are named follows [nostr-components](https://github.com/saiy2k/nostr-components) by saiy2k (MIT). [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) has the licenses of these and of the libraries inside.

@@ -52,6 +52,10 @@
     "test": "node --test \"tests/unit/*.test.ts\"",
     "test:e2e": "npm run build && node --test \"tests/e2e/*.test.ts\"",
     "prepack": "npm run build",
-    "dev": "node scripts/dev.mjs"
+    "dev": "node scripts/dev.mjs",
+    "bump:patch": "npm version patch -m \"anyzap %s\"",
+    "bump:minor": "npm version minor -m \"anyzap %s\"",
+    "bump:major": "npm version major -m \"anyzap %s\"",
+    "preversion": "npm run typecheck && npm test"
   }
 }
