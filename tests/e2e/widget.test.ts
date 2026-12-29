@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { naddrEncode, neventEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
@@ -18,6 +19,8 @@ const wallet = person();
 const npub = npubEncode(alice.pubkey);
 const post = sign(alice, { kind: 1, content: "Good morning, this is the post", created_at: 1000 });
 const article = sign(alice, { kind: 30023, content: "...", tags: [["d", "my-post"], ["title", "My article"]] });
+
+const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
 let browser: Browser;
 before(async () => {
@@ -69,6 +72,17 @@ test("lists received Zaps with comments and what they were for", async () => {
   await page.getByText("Bob <img").first().waitFor();
   assert.equal(await page.locator(".dialog-list .card:nth-child(3) .sender-name").innerText(), "anonymous");
   await shoot(page, "1-list");
+});
+
+test("the dialog links to the site of anyzap and says its version", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton);
+  await page.click("#open");
+  const link = page.getByRole("link", { name: `anyzap v${version}` });
+  await link.waitFor();
+  assert.equal(await link.getAttribute("href"), "https://lokuyow.github.io/anyzap/");
+  assert.equal(await link.getAttribute("target"), "_blank");
+  await page.context().close();
 });
 
 test("sends a Zap and shows it in the list as soon as the receipt arrives", async () => {
