@@ -4,6 +4,8 @@ import type { Text } from "../text.ts";
 import { qrCode } from "./qr.ts";
 
 const WALLET_KEY = "anyzap.wallet";
+/** How long a button that appears where another one was can't be pressed. */
+const LATE_BUTTON_MS = 1000;
 
 export interface Invoice {
   bolt11: string;
@@ -23,7 +25,8 @@ export class InvoiceView {
   readonly #browserWallet = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
   readonly #defaultWallet = h("option", { value: DEFAULT_WALLET });
   readonly #wallet = h("select", { name: "wallet" }, this.#defaultWallet);
-  readonly #open = h("a");
+  readonly #open = h("a", { rel: "noopener noreferrer" });
+  readonly #walletRow = h("div", { class: "pay-row" }, this.#wallet, this.#open);
   readonly #status = h("p", { class: "status", role: "status" });
   readonly #text: Text;
   readonly #amountColors: boolean;
@@ -37,7 +40,7 @@ export class InvoiceView {
     this.#qr,
     this.#status,
     this.#browserWallet,
-    h("div", { class: "pay-row" }, this.#wallet, this.#open),
+    this.#walletRow,
     this.#copyButton,
   );
 
@@ -78,6 +81,18 @@ export class InvoiceView {
     this.#updateButtons();
   }
 
+  /**
+   * Looks for a browser wallet that has started since the invoice was shown. Where there is a link to
+   * a wallet, the link does that itself before it is pressed.
+   */
+  refresh(): void {
+    if (!this.#invoice || !this.#walletRow.hidden || !this.#browserWallet.hidden || !window.webln) return;
+    // Its button pushes the one below away, so a click that was meant for that one must not pay.
+    this.#browserWallet.disabled = true;
+    setTimeout(() => (this.#browserWallet.disabled = false), LATE_BUTTON_MS);
+    this.#updateButtons();
+  }
+
   /** Forgets the invoice, so that a browser wallet that is still starting up doesn't pay it. */
   clear(): void {
     this.#invoice = undefined;
@@ -86,14 +101,23 @@ export class InvoiceView {
   /**
    * Browser wallets such as Alby also pay when a "lightning:" link is clicked. Next to our own button
    * that could be two payments of one invoice, so with a browser wallet there is no such link.
+   *
+   * The wallets to choose from are for phones, so a computer without a touch screen doesn't offer them.
+   * One with a touch screen can't be told from a tablet, and does.
    */
   #updateButtons(): void {
     const hasBrowserWallet = Boolean(window.webln);
+    const hasTouch = matchMedia("(any-pointer: coarse)").matches;
     this.#browserWallet.hidden = !hasBrowserWallet;
+    this.#walletRow.hidden = !hasTouch;
+    // There is always one main button.
+    this.#copyButton.className = hasTouch || hasBrowserWallet ? "secondary-button" : "zap-button";
     this.#defaultWallet.textContent = hasBrowserWallet ? this.#text.otherWallet : this.#text.defaultWallet;
     this.#open.hidden = hasBrowserWallet && this.#wallet.value === DEFAULT_WALLET;
     this.#open.className = hasBrowserWallet ? "secondary-button" : "zap-button";
     this.#open.href = this.#wallet.value + (this.#invoice?.bolt11 ?? "");
+    // A website opens in a tab of its own, so that this one can still show the receipt.
+    this.#open.target = this.#wallet.value.startsWith("https:") ? "_blank" : "";
   }
 
   async #copy(): Promise<void> {

@@ -83,6 +83,7 @@ export class World {
     const viewport = options.mobile ? { width: 375, height: 667 } : { width: 900, height: 800 };
     const context = await browser.newContext({
       viewport,
+      hasTouch: options.mobile,
       locale: options.locale ?? "en-US",
       permissions: ["clipboard-read", "clipboard-write"] });
     const page = await context.newPage();

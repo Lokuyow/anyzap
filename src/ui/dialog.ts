@@ -241,7 +241,10 @@ export class ZapDialog implements ZapDialogHandle {
     setButtonColor(this.#dialog, options.color);
 
     this.#show(options.view ?? "send");
-    this.#extensionTimer = setInterval(() => this.#send.refresh(), EXTENSION_CHECK_MS);
+    this.#extensionTimer = setInterval(() => {
+      this.#send.refresh();
+      this.#invoice.refresh();
+    }, EXTENSION_CHECK_MS);
     if (this.#useLogin) signal.addEventListener("abort", watchAccount(() => this.#send.refresh()));
     current = this;
     document.body.append(this.#host);

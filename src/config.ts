@@ -51,7 +51,7 @@ export const INBOX_TIMEOUT_MS = 3000;
 /** How often the live subscription is renewed while an invoice is on screen. */
 export const PAYMENT_REFRESH_MS = 10000;
 
-/** How often an open dialog looks for a Nostr extension, which can load after the page. */
+/** How often an open dialog looks for a Nostr extension or a browser wallet, which can load after the page. */
 export const EXTENSION_CHECK_MS = 300;
 
 /** A page that was out of sight for longer than this opens its connections anew. */
@@ -109,11 +109,14 @@ export const DEFAULT_WALLET = "lightning:";
 
 /**
  * What to put before an invoice to open it in one particular wallet, the most used ones first. Only
- * wallets that are kept up to date, are in the app stores for both iOS and Android, and read such a
- * link on both. That is in the source code of all but the first:
+ * wallets that are kept up to date, work on both iOS and Android, and read such a link on both. That
+ * is in the source code of all but the first:
  * - Wallet of Satoshi isn't open source. damus-io/damus (Wallet.swift, Info.plist) and
  *   0xchat-app/0xchat-app-main (wallet_model.dart) open it this way.
  * - getAlby/go: app.config.js, lib/link.ts and lib/constants.ts
+ * - Coinos is a website. src/routes/(app)/send/lightning/[payreq] in the coinos-ui repository reads
+ *   the invoice and pays once its form is sent. That source is no longer public, only its forks.
+ * - blinkbitcoin/blink-mobile: AndroidManifest.xml, Info.plist and app/navigation/deep-link-screens.ts
  * - ACINQ/phoenix: AndroidManifest.xml, SceneDelegate.swift and Parser.kt
  * - ZeusLN/zeus: AndroidManifest.xml, Info.plist and utils/AddressUtils.ts
  * - muun/apollo: AndroidManifest.xml and OperationUriTest.kt; muun/falcon: Info.plist and AddressHelper.swift
@@ -121,6 +124,8 @@ export const DEFAULT_WALLET = "lightning:";
 export const WALLETS: ReadonlyArray<readonly [string, string]> = [
   ["Wallet of Satoshi", "walletofsatoshi:lightning:"],
   ["Alby Go", "alby:lightning:"],
+  ["Coinos", "https://coinos.io/send/lightning/"],
+  ["Blink", "blink:"],
   ["Phoenix", "phoenix:lightning:"],
   ["ZEUS", "zeusln:"],
   ["Muun", "muun:"],
