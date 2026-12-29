@@ -51,7 +51,7 @@ async function send(page: Page, w: World): Promise<string[]> {
   const toForm = page.locator(".footer .zap-button");
   if (await toForm.isVisible()) await toForm.click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   return w.orders.at(-1)!.request.tags.find(([name]) => name === "relays")!.slice(1);
@@ -65,7 +65,7 @@ test("asks for the receipt where the recipient reads, and sees it arrive there",
   assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
   w.payLastOrder(IN);
   await page.getByText("Your Zap has arrived").waitFor();
-  assert.deepEqual(await amounts(page), ["21"]);
+  assert.deepEqual(await amounts(page), ["1"]);
 });
 
 test("shows what the usual relays have at once, and adds the rest when the relay list arrives", async () => {
@@ -148,7 +148,7 @@ test("uses only the relays that the page names, if it names any", async () => {
   w.payLastOrder("wss://own.test");
   await page.getByText("Your Zap has arrived").waitFor();
   await page.locator(".dialog-list .card").nth(1).waitFor();
-  assert.deepEqual(await amounts(page), ["21", "4"]);
+  assert.deepEqual(await amounts(page), ["1", "4"]);
   assert.equal(w.connections[IN], undefined);
 });
 
@@ -193,7 +193,7 @@ test("asks for profiles and relay lists on the relays for those, and not on the 
     await page.locator("any-zap .chip").waitFor();
     await page.locator("any-zap .zap-button").first().click();
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.locator(".back-button").click();
+    await page.locator(".list-button").click();
     await page.locator(".dialog-list").getByText("Bob").waitFor();
     // The cached list can be there before the relays that Alice writes to are asked.
     const expected = [...PROFILE_RELAYS, ...more].sort();
@@ -321,7 +321,7 @@ test("sending from a cached revisit still refreshes profile and LNURL and pays t
   await page.locator("any-zap .card").getByText("Bob").waitFor();
   await page.locator("any-zap .zap-button").click();
   await page.getByText("alice@new.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   assert.deepEqual(w.orders.map(({ host }) => host), ["new.wallet.test"]);
@@ -371,7 +371,7 @@ test("loads receipts from NIP-65 inbox relays when switching from send to list",
     w.asked.some(({ relay, filters }) => relay === IN && filters.some((f) => f.kinds?.includes(9735) && f.limit !== 1)),
     false,
   );
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list").getByText("42").waitFor();
 });
 
@@ -405,12 +405,12 @@ test("keeps the cached list aside while the form is open, and shows it without g
   assert.equal(w.lnurlRequests, 1);
   assert.ok(w.asked.some(({ relay, filters }) => relay === PROFILES && filters[0]!.authors?.includes(alice.pubkey)));
 
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .amount").getByText(/^8$/).waitFor();
   assert.deepEqual(await amounts(page), ["8", "7", "6"]);
   assert.equal(receipts().some(({ filters }) => filters.some(({ limit }) => limit === 20)), false);
   await page.locator(".footer .zap-button").click();
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   assert.deepEqual(await amounts(page), ["8", "7", "6"]);
 });
 
@@ -427,7 +427,7 @@ test("reads a relay that the cache doesn't cover, though it was named while the 
   await page.locator("any-zap .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
   await page.waitForTimeout(400);
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .amount").getByText(/^9$/).waitFor();
   assert.deepEqual(await amounts(page), ["6", "9"]);
 });
@@ -441,10 +441,10 @@ test("adds a payment to the cached list once, when it is made before the list wa
   await send(page, w);
   w.payLastOrder(IN);
   await page.getByText("Your Zap has arrived").waitFor();
-  assert.deepEqual(await amounts(page), ["21", "6"]);
+  assert.deepEqual(await amounts(page), ["1", "6"]);
   await page.locator(".close-button").click();
   await page.reload();
-  await page.locator("any-zap .card").getByText("21 sats").waitFor();
+  await page.locator("any-zap .card").getByText("1 sat", { exact: true }).waitFor();
   assert.equal(await page.locator("any-zap .card").count(), 2);
 });
 
@@ -459,7 +459,7 @@ const ageFeeds = (page: Page) =>
 const allDown = (w: World, down: boolean) => Object.values(w.relays).forEach((relay) => (relay.down = down));
 
 const pressSend = async (page: Page) => {
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
 };
 
@@ -536,7 +536,8 @@ test("pays a profile that the page supplies without a relay, unless a newer one 
   assert.equal(await page.locator(".send-view .zap-button").isDisabled(), true);
   await page.locator(".close-button").click();
 
-  await open(now(), "alice@new.wallet.test");
+  // On the same date the lowest id would win.
+  await open(now() + 10, "alice@new.wallet.test");
   await page.getByText("alice@new.wallet.test").waitFor();
   await pressSend(page);
   await page.locator(".invoice-view").waitFor();
@@ -643,5 +644,5 @@ test("keeps a payment in the saved list when the page loads older Zaps afterward
   await page.waitForTimeout(400);
   await page.reload();
   await cards.nth(4).waitFor();
-  assert.deepEqual((await cards.locator(".amount .number").allInnerTexts()).slice(0, 2), ["21", "1,000"]);
+  assert.deepEqual((await cards.locator(".amount .number").allInnerTexts()).slice(0, 2), ["1", "1,000"]);
 });

@@ -34,6 +34,8 @@ export interface SendViewOptions {
   /** What the form says about its target. */
   about?: HTMLElement;
   onSubmit(request: SendRequest): Promise<void>;
+  /** Asked for the received Zaps. Whatever was entered stays. */
+  onList(): void;
 }
 
 /** The form for a new Zap: the card as it will look in the list, and the means to change it. */
@@ -119,6 +121,7 @@ export class SendView {
       this.#fields,
       this.#error,
       this.#submit,
+      h("button", { type: "button", class: "wide list-button", onclick: () => options.onList() }, text.seeReceived),
       h("div", { class: "fine" }, this.#splitNote, this.#publicNote),
     );
     this.element.addEventListener("input", () => (this.#touched = true));

@@ -180,7 +180,7 @@ test("signs with a signer app on the phone, and keeps the form while that app is
   await page.getByRole("button", { name: "署名アプリで許可してください" }).waitFor();
   await shoot(page, "46-signing");
   // No answer: the way back is open, and what was entered is still there.
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await zapInDialog(page).click();
   assert.equal(await page.getByLabel("コメント").inputValue(), "いい記事だった");
   await page.getByRole("button", { name: "500 satsを送る" }).click();
@@ -271,7 +271,7 @@ test("doesn't ask for the approval of a signer app any more once the person left
   await page.getByRole("radio", { name: "500 sats", exact: true }).check();
   await page.getByLabel("コメント").fill("いい記事だった");
   const leave = [
-    () => page.locator(".back-button").click(),
+    () => page.locator(".list-button").click(),
     () => page.locator(".close-button").click(),
     () => page.keyboard.press("Escape"),
   ];
@@ -300,7 +300,7 @@ test("doesn't ask for the approval of a signer app any more once the person left
   await until(() => requests() === 4);
   app.namePage();
   await question.waitFor();
-  await page.locator(".back-button").evaluate((button) => (button as HTMLElement).click());
+  await page.locator(".list-button").evaluate((button) => (button as HTMLElement).click());
   await question.waitFor({ state: "hidden" });
   app.approve();
   await page.waitForTimeout(500);
@@ -388,10 +388,10 @@ test("doesn't ask in Nosskey any more if the person left while it was loading", 
   const question = page.getByRole("button", { name: "Nosskey の確認をやめる" });
 
   const leave = {
-    "goes back": () => page.locator(".back-button").click(),
+    "goes back": () => page.locator(".list-button").click(),
     "closes the dialog": () => page.locator(".close-button").click(),
     "goes back, and sends again before it has loaded": async () => {
-      await page.locator(".back-button").click();
+      await page.locator(".list-button").click();
       await zapInDialog(page).click();
       await send(page).click();
     },

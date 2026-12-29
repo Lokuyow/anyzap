@@ -1,5 +1,5 @@
 import { amountClasses, DEFAULT_WALLET, WALLETS } from "../config.ts";
-import { formatNumber, h } from "../dom.ts";
+import { formatNumber, h, unitOf } from "../dom.ts";
 import type { Text } from "../text.ts";
 import { qrCode } from "./qr.ts";
 
@@ -15,8 +15,9 @@ export interface Invoice {
 /** Shows an invoice to pay with any wallet. */
 export class InvoiceView {
   readonly #amount = h("span", { class: "number" });
+  readonly #unit = h("small");
   readonly #payee = h("div", { class: "payee" });
-  readonly #due = h("div", {}, this.#payee, h("div", { class: "amount" }, this.#amount, h("small", {}, " sats")));
+  readonly #due = h("div", {}, this.#payee, h("div", { class: "amount" }, this.#amount, this.#unit));
   readonly #qr = h("div", { class: "qr", onclick: () => this.#copy() });
   readonly #copyButton = h("button", { type: "button", class: "secondary-button", onclick: () => this.#copy() });
   readonly #browserWallet = h("button", { type: "button", class: "zap-button", onclick: () => this.#payInBrowser() });
@@ -68,6 +69,7 @@ export class InvoiceView {
     this.#invoice = invoice;
     const sats = invoice.msats / 1000;
     this.#amount.textContent = formatNumber(sats);
+    this.#unit.textContent = ` ${unitOf(sats)}`;
     this.#due.className = ["card due", ...amountClasses(sats, this.#amountColors)].join(" ");
     this.#payee.textContent = this.#text.payTo(invoice.payee);
     this.#qr.replaceChildren(qrCode(`lightning:${invoice.bolt11}`.toUpperCase()));

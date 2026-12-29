@@ -50,9 +50,9 @@ const shown = (page: Page) => page.locator("any-zap .amount .number").allInnerTe
 const targetTags = (w: World) =>
   w.orders.map(({ request }) => request.tags.filter(([name]) => ["p", "e", "a", "k"].includes(name!)));
 
-async function pay21(page: Page) {
+async function payOne(page: Page) {
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await assertNothingCutOff(page);
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
@@ -98,19 +98,19 @@ test("shows Zaps on the page, and a new one as soon as the Zap arrives", async (
   await page.locator("dialog").waitFor({ state: "detached" });
 
   await page.locator("any-zap .zap-button").click();
-  await pay21(page);
+  await payOne(page);
   assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", ARTICLE]]]);
   w.payLastOrder(ONE);
   await page.getByText("Your Zap has arrived").waitFor();
   await page.keyboard.press("Escape");
-  assert.deepEqual(await shown(page), ["21", "10,000", "21"]);
+  assert.deepEqual(await shown(page), ["1", "10,000", "21"]);
 });
 
 test("sees the payment though the wallet leaves the address out of its receipt", async () => {
   const w = world();
   const page = await w.page(browser, element(`target="page" to="${npub}"`), { path: "article" });
   await page.locator(".zap-button").click();
-  await pay21(page);
+  await payOne(page);
   const { request, invoice } = w.orders[0]!;
   w.publish(
     ONE,
@@ -124,13 +124,13 @@ test("sees the payment for an account whose Zaps somebody else receives", async 
   const attributes = element(`target="${npubEncode(carol.pubkey)}" to="${npub}"`);
   const page = await w.page(browser, attributes);
   await page.locator(".zap-button").click();
-  await pay21(page);
+  await payOne(page);
   assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", `0:${carol.pubkey}:`]]]);
   w.payLastOrder(ONE);
   await page.getByText("Your Zap has arrived").waitFor();
   await page.reload();
   await page.locator("any-zap .card").waitFor();
-  assert.deepEqual(await shown(page), ["21"]);
+  assert.deepEqual(await shown(page), ["1"]);
 });
 
 test("follows changes to the element, and takes its text for the button", async () => {
@@ -153,7 +153,7 @@ test("follows changes to the element, and takes its text for the button", async 
   await page.locator("any-zap .card").waitFor({ state: "detached" });
   await page.locator(".zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.locator(".back-button").click();
+  await page.locator(".list-button").click();
   await page.locator(".dialog-list .card").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -168,7 +168,7 @@ test("zaps a relay's administrator without a question, if the page names them", 
   const page = await w.page(browser, element(`target="wss://Relay.test/" to="${npub}"`));
   await page.getByText("50 sats").waitFor();
   await page.locator(".zap-button").click();
-  await pay21(page);
+  await payOne(page);
   assert.equal(await page.getByRole("checkbox").count(), 0);
   assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", RELAY]]]);
 });
@@ -186,7 +186,7 @@ for (const [index, [name, [document, message]]] of Object.entries(doubtful).entr
     await page.locator(".zap-button").click();
     await page.locator(".consent").getByText(message).waitFor();
     await page.getByText("alice@good.wallet.test").waitFor();
-    await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+    await page.getByRole("radio", { name: "1 sat", exact: true }).check();
     const submit = page.locator(".send-view .zap-button");
     assert.ok(await submit.isDisabled());
     await page.getByLabel("金額（sats）").press("Enter");
@@ -209,14 +209,14 @@ test("waits for a slow relay to name its administrator, but shows its Zaps meanw
   await page.locator(".dialog-list").getByText("50 sats").waitFor();
   await page.locator(".footer .zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   const submit = page.locator(".send-view .zap-button");
   assert.equal(await submit.innerText(), "Checking the recipient...");
   assert.ok(await submit.isDisabled());
   await page.getByLabel("Amount in sats").press("Enter");
   assert.equal(w.orders.length, 0);
   await page.getByText("somebody other than the administrator").waitFor();
-  assert.equal(await submit.innerText(), "Send 21 sats");
+  assert.equal(await submit.innerText(), "Send 1 sat");
   assert.ok(await submit.isDisabled());
   await page.getByLabel("Zap this account").check();
   assert.ok(await submit.isEnabled());
@@ -240,7 +240,7 @@ test("a relay that never answers can still be zapped, once that is confirmed", a
   await page.locator(".zap-button").click();
   await page.getByText("couldn't be checked whether this account runs the relay").waitFor();
   await page.getByLabel("Zap this account").check();
-  await pay21(page);
+  await payOne(page);
   assert.equal(w.orders.length, 1);
 });
 
@@ -250,7 +250,7 @@ test("zaps a relay's contact only after the person has agreed to them", async ()
   const page = await w.page(browser, element('target="wss://relay.test"'), { locale: "ja-JP" });
   await page.locator(".zap-button").click();
   await page.getByText("alice@good.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   const submit = page.locator(".send-view .zap-button");
   assert.ok(await submit.isDisabled());
   assert.equal(await page.getByRole("link", { name: "Alice" }).getAttribute("href"), `https://njump.me/${npub}`);
@@ -276,7 +276,7 @@ test("says why a relay or page has nobody to zap", async () => {
     await page.locator(".zap-button").click();
     await page.locator(".error").getByText(message).waitFor();
     assert.ok(await page.locator(".send-view .zap-button").isDisabled());
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "See received Zaps" }).click();
     await page.locator(".dialog-list").getByText(message).waitFor();
     await page.context().close();
   }
@@ -294,7 +294,7 @@ test("says before sending what everyone will see", async () => {
   await page.getByLabel("Zap anonymously").check();
   await page.getByText("Your name won't be shown").waitFor();
   await shoot(page, "13-public");
-  await pay21(page);
+  await payOne(page);
   assert.ok(w.orders[0]!.request.tags.some(([name]) => name === "anon"));
 });
 
@@ -340,7 +340,7 @@ test("sends colon-free and 39735 addresses directly to Wallet of Satoshi, and re
 
     await page.locator(".zap-button").click();
     await page.getByText("alice@walletofsatoshi.com").waitFor();
-    await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+    await page.getByRole("radio", { name: "1 sat", exact: true }).check();
     await page.locator(".send-view .zap-button").click();
     await page.locator(".invoice-view").waitFor();
     assert.deepEqual(targetTags(w), [[["p", alice.pubkey], ["a", item.strict]]], item.name);
@@ -349,7 +349,7 @@ test("sends colon-free and 39735 addresses directly to Wallet of Satoshi, and re
     await page.getByText("Your Zap has arrived").waitFor();
     await page.reload();
     await page.locator("any-zap .card").nth(1).waitFor();
-    assert.deepEqual(await shown(page), ["21", "50"], item.name);
+    assert.deepEqual(await shown(page), ["1", "50"], item.name);
     await page.context().close();
   }
 });
@@ -368,7 +368,7 @@ test("retries with a strict address when an unknown wallet silently returns a pl
   const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
   await page.locator(".zap-button").click();
   await page.getByText("alice@strict.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   assert.deepEqual(targetTags(w), [
@@ -380,7 +380,7 @@ test("retries with a strict address when an unknown wallet silently returns a pl
 
   // After a successful retry, the callback is remembered and sent in strict form upfront.
   await page.locator(".footer .zap-button").click();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   assert.deepEqual(targetTags(w), [
@@ -414,7 +414,7 @@ test("asks a signer of the app's own again when a wallet needs the strict addres
     { to: npub, relay: ONE },
   );
   await page.getByText("alice@strict.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".invoice-view").waitFor();
   assert.deepEqual(w.orders.map(({ request }) => request.pubkey), [bob.pubkey, bob.pubkey]);
@@ -435,7 +435,7 @@ test("refuses a plain invoice and does not cache strict mode when retry also ret
   const page = await w.page(browser, element(`target="wss://relay.test" to="${npub}"`));
   await page.locator(".zap-button").click();
   await page.getByText("alice@broken.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
   assert.equal(await page.locator(".invoice-view:visible").count(), 0);
@@ -471,7 +471,7 @@ test("refuses a plain invoice for an naddr whose d tag contains a colon", async 
   const page = await w.page(browser, element(`target="${naddr}"`));
   await page.locator(".zap-button").click();
   await page.getByText("alice@strict.wallet.test").waitFor();
-  await page.getByRole("radio", { name: "21 sats", exact: true }).check();
+  await page.getByRole("radio", { name: "1 sat", exact: true }).check();
   await page.locator(".send-view .zap-button").click();
   await page.locator(".error").getByText("plain payment invoice instead of a Zap").waitFor();
   assert.equal(await page.locator(".invoice-view:visible").count(), 0);

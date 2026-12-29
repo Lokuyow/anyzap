@@ -1,5 +1,5 @@
 import { AMOUNT_CLASSES, SCALE } from "../config.ts";
-import { formatNumber, h } from "../dom.ts";
+import { formatNumber, h, unitOf } from "../dom.ts";
 
 /** How far a pointer moves before it counts as pulling the knob. */
 const DRAG_PX = 8;
@@ -32,7 +32,7 @@ export class AmountScale {
     this.#onChoose = onChoose;
     this.#hasColors = hasColors;
     this.#stops = SCALE.map((sats) => {
-      const input = h("input", { type: "radio", name: "scale", value: String(sats), label: `${formatNumber(sats)} sats` });
+      const input = h("input", { type: "radio", name: "scale", value: String(sats), label: `${formatNumber(sats)} ${unitOf(sats)}` });
       input.addEventListener("change", () => onChoose(sats));
       return input;
     });
