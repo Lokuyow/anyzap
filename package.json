@@ -56,7 +56,7 @@
     "bump:patch": "npm version patch -m \"anyzap %s\"",
     "bump:minor": "npm version minor -m \"anyzap %s\"",
     "bump:major": "npm version major -m \"anyzap %s\"",
-    "preversion": "npm run typecheck && npm test",
+    "preversion": "node scripts/preversion.mjs && npm run typecheck && npm test",
     "release": "node scripts/release.mjs"
   }
 }
