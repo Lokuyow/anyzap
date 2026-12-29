@@ -345,6 +345,8 @@ test("a wallet that is a website opens in a tab of its own", async () => {
   const { invoice } = w.orders[0]!;
   await page.getByLabel("Lightning wallet").selectOption({ label: "Coinos" });
   assert.deepEqual(await look(), [`https://coinos.io/send/lightning/${invoice}`, "_blank", "noopener noreferrer"]);
+  await page.getByLabel("Lightning wallet").selectOption({ label: "Coinos v3" });
+  assert.deepEqual(await look(), [`https://v3.coinos.io/?u=lightning:${invoice}`, "_blank", "noopener noreferrer"]);
   const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
   await tab.close();
   await page.getByText("Waiting for the payment...").waitFor();
