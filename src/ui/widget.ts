@@ -260,15 +260,18 @@ class Widget {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS) : undefined;
 
     if (cached) {
-      this.#receipts.push(...cached.receipts);
+      this.#receipts.push(...cached.receipts, ...(cached.shown ?? []));
       this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
       const cachedRecipient =
         recipient ?? cached.recipient ?? (parsed && parsed.type !== "event" ? parsed.pubkey : undefined);
       const cachedProfile = cachedRecipient ? profiles.get(cachedRecipient) : undefined;
       const endpoint = cachedProfile ? payEndpoint(cachedProfile) : undefined;
       const provider = endpoint ? getCachedProvider(endpoint, cache) : undefined;
+      // The profile and the wallet are kept for a shorter time than the list. Then whom the list
+      // was checked against is good enough to show it, until they have been looked up again.
+      const saved = cached.payee?.pubkey === (recipient ?? cached.payee?.pubkey) ? cached.payee : undefined;
       const cachedPayee =
-        cachedRecipient && provider ? { pubkey: cachedRecipient, signer: provider.nostrPubkey } : undefined;
+        cachedRecipient && provider ? { pubkey: cachedRecipient, signer: provider.nostrPubkey } : saved;
       const isFresh = Date.now() - cached.cachedAt < FEED_CACHE_TTL_MS;
 
       if (isFresh) this.#cachedSeed = cached;
@@ -362,13 +365,15 @@ class Widget {
     this.#render();
   }
 
-  #saveFeed(): void {
-    if (!this.#feedKey || !this.#feed || (this.#state !== "more" && this.#state !== "end")) return;
+  #saveFeed({ isReading = false } = {}): void {
+    if (!this.#feedKey || !this.#feed || (!isReading && this.#state !== "more" && this.#state !== "end")) return;
     const snap = this.#feed.snapshot();
     if (!snap) return;
     const recipient = this.#payee?.pubkey ?? this.#explicitRecipient;
+    const payee = this.#payee ?? undefined;
+    const shown = payee ? this.#verified.slice(0, this.#view!.limit) : undefined;
     // The dialog adds Zaps that this feed doesn't know of.
-    sharedStores().cache.setFeed(this.#feedKey, { ...snap, receipts: this.#receipts, recipient }, snap.cachedAt);
+    sharedStores().cache.setFeed(this.#feedKey, { ...snap, receipts: this.#receipts, recipient, payee, shown }, snap.cachedAt);
   }
 
   /**
@@ -394,6 +399,8 @@ class Widget {
       // Until then, nothing can be said about the receipts.
       if (this.#receipts.length > 0) await this.#payeeKnown;
       if (signal.aborted) return;
+      // Kept at once, in case the visitor leaves before the older ones have been read.
+      if (state === "more" || state === "end") this.#saveFeed({ isReading: true });
       if (this.#hasMoreRelays) continue;
       if (state !== "more" || !this.#payee) break;
     }

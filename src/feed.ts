@@ -1,4 +1,4 @@
-import { PAGE_SIZE, RELAY_TIMEOUT_MS } from "./config.ts";
+import { PAGE_SIZE, RELAY_TIMEOUT_MS, STRAGGLER_MS } from "./config.ts";
 import type { RelayClient } from "./relay.ts";
 import type { Target } from "./target.ts";
 import type { NostrEvent } from "./types.ts";
@@ -212,19 +212,41 @@ export class ZapFeed {
     let foundNew = false;
     const startedAt = Date.now();
     const complete: string[] = [];
-    const answered = await this.#client.collect(
+    // Once the page is full, the list doesn't wait long for the rest of the relays. They stay
+    // asked, so their Zaps still arrive, but what they have read doesn't count as complete.
+    let isOverdue = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let goOn: () => void = () => {};
+    const enough = new Promise<boolean>((resolve) => (goOn = () => resolve(true)));
+    const check = () => {
+      if (isOverdue && page.size >= PAGE_SIZE) goOn();
+    };
+    const collected = this.#client.collect(
       relays,
       { ...receiptFilter, limit: PAGE_SIZE, until },
       (event) => {
         page.set(event.id, event.created_at);
         foundNew = this.#take(event) || foundNew;
+        check();
       },
-      { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#abort.signal, onAnswer: (relay) => complete.push(relay) },
+      {
+        timeoutMs: RELAY_TIMEOUT_MS,
+        signal: this.#abort.signal,
+        onAnswer: (relay) => {
+          complete.push(relay);
+          timer ??= setTimeout(() => {
+            isOverdue = true;
+            check();
+          }, STRAGGLER_MS);
+        },
+      },
     );
+    const answered = await Promise.race([collected, enough]);
+    clearTimeout(timer);
     if (!answered) return false;
     source.hasAnswered = true;
     source.readAt ??= startedAt;
-    source.complete = source.complete?.filter((relay) => complete.includes(relay)) ?? complete;
+    source.complete = source.complete?.filter((relay) => complete.includes(relay)) ?? [...complete];
     if (page.size < PAGE_SIZE) {
       source.isDone = true;
       return true;

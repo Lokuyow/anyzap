@@ -203,3 +203,17 @@ test("remembers that some relays didn't answer, also when a receipt is added", (
   const { isPartial, cachedAt: after, receipts } = new PersistentCache(storage).getFeed("some", 60_000)!;
   assert.deepEqual([isPartial, after, receipts.length], [true, cachedAt, 2]);
 });
+
+test("keeps whom a list was checked against, and the older Zaps it showed, when others save the list", () => {
+  const { storage } = memoryStorage();
+  const payee = { pubkey: "22".repeat(32), signer: "11".repeat(32) };
+  const newest = Array.from({ length: PAGE_SIZE }, (_, index) => receipt(`r${index}`, 1000 - index));
+  const older = receipt("old", 10);
+  new PersistentCache(storage).setFeed("some", { receipts: newest, isDone: false, relays: [], payee, shown: [newest[0]!, older] });
+  const cache = new PersistentCache(storage);
+  cache.setFeed("some", { receipts: newest, isDone: false, relays: [] });
+  cache.addReceipt("some", receipt("fresh", 2000));
+  const stored = new PersistentCache(storage).getFeed("some", 60_000)!;
+  assert.deepEqual(stored.payee, payee);
+  assert.deepEqual(stored.shown?.map(({ id }) => id), ["old"]);
+});
