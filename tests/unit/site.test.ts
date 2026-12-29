@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { neventEncode, npubEncode, nprofileEncode, nsecEncode } from "nostr-tools/nip19";
 import { recognize } from "../../src/site/recognize.ts";
@@ -136,11 +137,26 @@ test("refuses a link whose target or recipient isn't clear, and ignores what it 
 test("the scripts of the site in the repository are up to date", async () => {
   const { build } = await import("esbuild");
   const { siteBuild, loginBuild, loginLicenses } = await import("../../scripts/build.mjs" as string);
-  const { readFile } = await import("node:fs/promises");
   const committed = (name: string) => readFile(new URL(`../../assets/${name}`, import.meta.url), "utf8");
   for (const [name, options] of [["site.js", siteBuild], ["login.js", loginBuild]] as const) {
     const fresh = await build({ ...options, write: false });
     assert.ok(fresh.outputFiles[0]!.text === (await committed(name)), `Run npm run build and commit assets/${name}`);
   }
   assert.ok((await loginLicenses()) === (await committed("login.LICENSES.txt")));
+});
+
+test("has a picture, a title and a description for where a link to a page is shared", async () => {
+  const site = "https://lokuyow.github.io/anyzap/";
+  for (const path of ["index.html", "zap/index.html"]) {
+    const html = await readFile(new URL(`../../${path}`, import.meta.url), "utf8");
+    const read = (name: string) => html.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)"`))?.[1];
+    assert.ok(read("og:title") && read("og:description"), path);
+    assert.equal(read("twitter:card"), "summary_large_image");
+    // Relative addresses don't work there.
+    const image = read("og:image")!;
+    assert.ok(image.startsWith(site), image);
+    const png = await readFile(new URL(`../../${image.slice(site.length)}`, import.meta.url));
+    const size = [png.readUInt32BE(16), png.readUInt32BE(20)].map(String);
+    assert.deepEqual(size, [read("og:image:width"), read("og:image:height")]);
+  }
 });
