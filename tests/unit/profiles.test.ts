@@ -289,3 +289,69 @@ test("saves a profile as it arrives, though another relay keeps the lookup going
   await loading;
   assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
 });
+
+test("saves everyone of a batch, and copes with a storage that refuses to save", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  const refusing = {
+    ...storage,
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  };
+
+  for (const target of [storage, refusing]) {
+    const { client } = fakeClient({ [fast]: { events } });
+    const store = new ProfileStore(client, new PersistentCache(target));
+    const found = await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+    assert.ok(found.every(Boolean));
+    assert.ok(people.every(({ pubkey }, index) => store.get(pubkey)?.name === `name ${index}`));
+  }
+  const reader = new PersistentCache(storage);
+  people.forEach(({ pubkey }, index) => {
+    const entry = reader.getProfile(pubkey);
+    assert.equal(entry?.profile?.value.name, `name ${index}`);
+    assert.equal(entry?.thorough, true);
+  });
+});
+
+test("writes a batch of profiles at once, early and again when a slow relay is done", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const cases: Array<[Record<string, { events: NostrEvent[]; delayMs?: number }>, number]> = [
+    [{ [fast]: { events } }, 1],
+    // What has arrived is saved while the other relay is still waited for.
+    [{ [fast]: { events }, [slow]: { events: [], delayMs: 250 } }, 2],
+  ];
+
+  for (const [relays, expected] of cases) {
+    const data = new Map<string, string>();
+    let writes = 0;
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        writes++;
+        data.set(key, value);
+      },
+      removeItem: (key: string) => void data.delete(key),
+    };
+    const store = new ProfileStore(fakeClient(relays).client, new PersistentCache(storage));
+    await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+    assert.equal(writes, expected);
+
+    const reader = new PersistentCache(storage);
+    people.forEach(({ pubkey }, index) => {
+      const entry = reader.getProfile(pubkey);
+      assert.equal(entry?.profile?.value.name, `name ${index}`);
+      assert.equal(entry?.thorough, true);
+    });
+  }
+});
