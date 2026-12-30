@@ -184,15 +184,17 @@ export class ZapFeed {
       const load = (sources: Source[]) =>
         Promise.all(sources.map((source) => source.loading ?? this.#loadPage(source, target)));
       const answers = await load(behind);
+      // A list that was closed meanwhile says nothing about the relays.
+      if (this.#abort.signal.aborted) return "end";
       const silent = behind.filter((_, index) => !answers[index]);
       if (silent.length > 0 && silent.length === behind.length) {
         // Ask the others, to tell relays that are gone from a visitor who is offline.
         const others = await load(open.filter((source) => !behind.includes(source)));
         const mayComeBack = silent.some(({ hasAnswered }) => hasAnswered);
         const hasOthers = this.#sources.some(({ hasAnswered }) => hasAnswered);
+        if (this.#abort.signal.aborted) return "end";
         if (!others.some(Boolean) && (mayComeBack || !hasOthers)) return "unreachable";
       }
-      if (this.#abort.signal.aborted) return "end";
       // The list goes on without relays that don't answer, as long as others do.
       for (const source of silent) {
         source.isDone = true;
