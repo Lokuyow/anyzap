@@ -37,7 +37,7 @@ export interface ZapDialogOptions {
    * default the relays that the recipient reads from (NIP-65) and a few usual ones.
    */
   relays?: string[];
-  /** Heading of the dialog. By default the shortened target. */
+  /** Heading of the received Zaps. By default "Received Zaps". */
   heading?: string;
   /** The view that opens first. Default: "send". */
   view?: ZapDialogView;
