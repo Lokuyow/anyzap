@@ -123,7 +123,7 @@ export class PageList implements ReceivedView {
 
   #createCard(receipt: ZapReceipt): ZapCard {
     const card = new ZapCard(receipt, this.#options.card);
-    card.setTrust("verified");
+    card.setVerified(true);
     this.#cards.set(receipt.id, card);
     return card;
   }

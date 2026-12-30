@@ -18,7 +18,7 @@ import {
 import { parseTarget } from "../../src/target.ts";
 import { tagValue } from "../../src/types.ts";
 import { KNOWN_WALLET_SIGNERS, WOS_NOSTR_PUBKEY } from "../../src/wallets.ts";
-import { buildZapRequest, parseReceipt, signAnonymously, signAsSender, trustOf, zapReceivers } from "../../src/zap.ts";
+import { buildZapRequest, parseReceipt, signAnonymously, isVerified, signAsSender, zapReceivers } from "../../src/zap.ts";
 import { fakeInvoice, invoiceWithHash, person, receipt, sign } from "../fixtures.ts";
 
 const alice = person();
@@ -339,13 +339,13 @@ test("accepts standard and strict addresses in receipts, and overrides address i
   assert.equal(parseReceipt(plainForCarol, routedProfile), undefined);
 });
 
-test("doesn't mark a receipt about the recipient from a well-known wallet, but doesn't verify it", () => {
+test("verifies a receipt about the recipient from their wallet or a well-known one", () => {
   const payee = { pubkey: alice.pubkey, signer: wallet.pubkey };
   const parsed = parseReceipt(receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000 }), profile)!;
-  const signedBy = (signer: string, recipient = alice.pubkey) => trustOf({ ...parsed, signer, recipient }, payee);
-  assert.equal(signedBy(wallet.pubkey), "verified");
-  assert.equal(signedBy(WOS_NOSTR_PUBKEY), "knownWallet");
-  assert.equal(signedBy(carol.pubkey), "unverified");
-  assert.equal(signedBy(WOS_NOSTR_PUBKEY, carol.pubkey), "unverified");
+  const signedBy = (signer: string, recipient = alice.pubkey) => isVerified({ ...parsed, signer, recipient }, payee);
+  assert.equal(signedBy(wallet.pubkey), true);
+  assert.equal(signedBy(WOS_NOSTR_PUBKEY), true);
+  assert.equal(signedBy(carol.pubkey), false);
+  assert.equal(signedBy(WOS_NOSTR_PUBKEY, carol.pubkey), false);
   for (const key of KNOWN_WALLET_SIGNERS) assert.match(key, /^[0-9a-f]{64}$/);
 });

@@ -27,7 +27,7 @@ const en = {
   nameless: "nameless",
   unverified: "unverified",
   unverifiedHint:
-    "This can't be shown to have reached the recipient. It may be from a wallet they used before, for somebody else, or fake.",
+    "This can't be shown to have reached the recipient. It may be for somebody else, from an unfamiliar wallet, or fake.",
   openPost: "Open the zapped post",
 
   sendTo: "To",
@@ -120,7 +120,7 @@ const ja: Text = {
   nameless: "名前なし",
   unverified: "未確認",
   unverifiedHint:
-    "受取人に届いたと確認できません。以前のウォレットや別の人に届いたものか、偽のZapの可能性があります。",
+    "受取人に届いたと確認できません。別の人に届いたものや、知らないウォレットのもの、偽のZapの可能性があります。",
   openPost: "Zapされた投稿を開く",
 
   sendTo: "送り先",

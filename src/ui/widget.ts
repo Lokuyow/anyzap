@@ -426,8 +426,8 @@ class Widget {
   }
 
   /**
-   * Only receipts from the recipient's current wallet provider. Anyone can publish a receipt with
-   * any amount, and here visitors see it without asking.
+   * Only verified receipts. Anyone can publish a receipt with any amount, and here visitors see it
+   * without asking.
    */
   get #verified(): ZapReceipt[] {
     const payee = this.#payee;

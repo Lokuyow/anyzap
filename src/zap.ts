@@ -38,23 +38,12 @@ export interface Payee {
 }
 
 /**
- * Whether a receipt comes from the payee's provider and is about them. Many people share one
- * provider, so its signature alone could also belong to a Zap that somebody sent to themselves.
+ * Whether a receipt is about the payee and comes from a well-known provider or the payee's own.
+ * Many people share one provider, so its signature alone could also belong to a Zap that
+ * somebody sent to themselves.
  */
 export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boolean =>
-  signer === payee.signer && recipient === payee.pubkey;
-
-export type Trust = "verified" | "knownWallet" | "unverified";
-
-/**
- * A receipt about the payee from a well-known wallet service isn't marked, because it is most
- * likely from a wallet that they used before. It still isn't verified: see `isVerified`.
- */
-export function trustOf(receipt: ZapReceipt, payee: Payee): Trust {
-  if (isVerified(receipt, payee)) return "verified";
-  const isKnown = receipt.recipient === payee.pubkey && KNOWN_WALLET_SIGNERS.has(receipt.signer);
-  return isKnown ? "knownWallet" : "unverified";
-}
+  recipient === payee.pubkey && (signer === payee.signer || KNOWN_WALLET_SIGNERS.has(signer));
 
 export function buildZapRequest(params: {
   target: Target;

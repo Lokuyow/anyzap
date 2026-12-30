@@ -1,7 +1,7 @@
 import { h } from "../dom.ts";
 import type { PageResult, ZapFeed } from "../feed.ts";
 import { explain } from "../text.ts";
-import { trustOf, type Payee, type ZapReceipt } from "../zap.ts";
+import { isVerified, type Payee, type ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
 import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
@@ -66,8 +66,7 @@ export class ListView {
   }
 
   /**
-   * Marks the receipts that are neither from the recipient's current wallet provider nor from a
-   * well-known one.
+   * Marks the receipts that can't be verified.
    * They aren't hidden, because receipts from a wallet used earlier look just the same.
    * Undefined means that the provider is still being looked up, and null that it wasn't found.
    */
@@ -78,7 +77,7 @@ export class ListView {
 
   #verify(card: ZapCard): void {
     const payee = this.#payee;
-    card.setTrust(payee === undefined ? undefined : payee === null ? "unverified" : trustOf(card.receipt, payee));
+    card.setVerified(payee === undefined ? undefined : payee !== null && isVerified(card.receipt, payee));
   }
 
   /** Scrolls to a Zap and makes it stand out for a moment. */

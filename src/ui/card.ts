@@ -6,7 +6,7 @@ import type { ProfileStore } from "../profiles.ts";
 import { referenceUrl, type Reference, type ReferenceLoader } from "../references.ts";
 import { shorten } from "../target.ts";
 import type { Language, Text } from "../text.ts";
-import type { Trust, ZapReceipt } from "../zap.ts";
+import type { ZapReceipt } from "../zap.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 import { arrowTurn } from "./icons.ts";
 
@@ -81,12 +81,12 @@ export class ZapCard {
    * Anyone can publish a receipt that names any amount, so only a verified one gets a color.
    * Undefined means that this isn't known yet.
    */
-  setTrust(trust: Trust | undefined): void {
-    this.#mark.hidden = trust !== "unverified";
+  setVerified(isVerified: boolean | undefined): void {
+    this.#mark.hidden = isVerified !== false;
     this.element.className = [
       "card",
-      ...(trust === "verified" ? amountClasses(this.receipt.msats / 1000, this.#context.amountColors) : []),
-      ...(trust === "unverified" ? ["is-unverified"] : []),
+      ...(isVerified ? amountClasses(this.receipt.msats / 1000, this.#context.amountColors) : []),
+      ...(isVerified === false ? ["is-unverified"] : []),
     ].join(" ");
   }
 
