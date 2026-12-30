@@ -2,6 +2,7 @@ import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools/pure"
 import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
+import { KNOWN_WALLET_SIGNERS } from "./wallets.ts";
 
 /** Someone who can sign a Zap request: a logged-in account or a client-provided signer. */
 export interface SignerAccount {
@@ -42,6 +43,18 @@ export interface Payee {
  */
 export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boolean =>
   signer === payee.signer && recipient === payee.pubkey;
+
+export type Trust = "verified" | "knownWallet" | "unverified";
+
+/**
+ * A receipt about the payee from a well-known wallet service isn't marked, because it is most
+ * likely from a wallet that they used before. It still isn't verified: see `isVerified`.
+ */
+export function trustOf(receipt: ZapReceipt, payee: Payee): Trust {
+  if (isVerified(receipt, payee)) return "verified";
+  const isKnown = receipt.recipient === payee.pubkey && KNOWN_WALLET_SIGNERS.has(receipt.signer);
+  return isKnown ? "knownWallet" : "unverified";
+}
 
 export function buildZapRequest(params: {
   target: Target;
