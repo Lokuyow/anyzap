@@ -3,7 +3,7 @@ import { formatSats, h, unitOf } from "../dom.ts";
 import type { ZapReceipt } from "../zap.ts";
 import { avatar, setAvatar } from "./avatar.ts";
 import type { CardContext } from "./card.ts";
-import type { Received, ReceivedView } from "./received.ts";
+import { areShown, type Received, type ReceivedView } from "./received.ts";
 
 /** The newest Zaps in one row of the page. A press on them opens the list. */
 export class PageRow implements ReceivedView {
@@ -11,17 +11,22 @@ export class PageRow implements ReceivedView {
   readonly element: HTMLButtonElement;
   readonly #context: CardContext;
   readonly #chips = new Map<string, HTMLElement>();
+  readonly #said: HTMLElement;
+  #shownIds: string[] = [];
 
   constructor(context: CardContext, onOpen: () => void) {
     this.#context = context;
+    this.#said = h("span", { class: "said" }, context.text.openList);
     this.element = h("button", { type: "button", class: "supporters", hidden: true, onclick: onOpen });
   }
 
   update({ verified }: Received): void {
-    this.element.replaceChildren(
-      ...verified.slice(0, this.limit).map((receipt) => this.#chip(receipt)),
-      h("span", { class: "said" }, this.#context.text.openList),
-    );
+    const next = verified.slice(0, this.limit);
+    // Most updates bring nothing that the row shows, and then its nodes stay where they are.
+    if (!areShown(next, this.#shownIds)) {
+      this.#shownIds = next.map(({ id }) => id);
+      this.element.replaceChildren(...next.map((receipt) => this.#chip(receipt)), this.#said);
+    }
     this.element.hidden = verified.length === 0;
   }
 

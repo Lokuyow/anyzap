@@ -85,8 +85,9 @@ export function defineWidget(): void {
         this.#restart();
       }
 
-      attributeChangedCallback() {
-        this.#restart();
+      /** Also called when a value is set again as it is, as frameworks and scripts do. */
+      attributeChangedCallback(_name: string, oldValue: string | null, newValue: string | null) {
+        if (oldValue !== newValue) this.#restart();
       }
 
       /** Waits a moment, so that several changes at once count as one. */
@@ -138,6 +139,8 @@ class Widget {
   #hasCachedView = false;
   #pendingDoneState: "more" | "end" | undefined;
   readonly #receipts: ZapReceipt[] = [];
+  /** The event ids and payments of those, to take each only once. */
+  readonly #seen = new Set<string>();
   /** Undefined until it is known, and null if it can't be found out. */
   #payee: Payee | null | undefined;
   #onPayee: () => void = () => {};
@@ -263,7 +266,9 @@ class Widget {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS) : undefined;
 
     if (cached) {
-      this.#receipts.push(...cached.receipts, ...(cached.shown ?? []));
+      for (const receipt of [...cached.receipts, ...(cached.shown ?? [])]) {
+        if (this.#markSeen(receipt)) this.#receipts.push(receipt);
+      }
       this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
       const cachedRecipient =
         recipient ?? cached.recipient ?? (parsed && parsed.type !== "event" ? parsed.pubkey : undefined);
@@ -417,13 +422,20 @@ class Widget {
     this.#render();
   }
 
+  /** Whether this is a new receipt. A cached one and a new one can be for the same payment. */
+  #markSeen(receipt: ZapReceipt): boolean {
+    const payment = `${receipt.signer} ${receipt.invoice}`;
+    if (this.#seen.has(receipt.id) || this.#seen.has(payment)) return false;
+    this.#seen.add(receipt.id);
+    this.#seen.add(payment);
+    return true;
+  }
+
   #add(receipt: ZapReceipt): void {
-    // A cached receipt and a new one can be for the same payment.
-    const isKnown = ({ id, signer, invoice }: ZapReceipt) =>
-      id === receipt.id || (signer === receipt.signer && invoice === receipt.invoice);
-    if (this.#abort.signal.aborted || this.#receipts.some(isKnown)) return;
-    this.#receipts.push(receipt);
-    this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
+    if (this.#abort.signal.aborted || !this.#markSeen(receipt)) return;
+    // Newest first, and after those of the same second.
+    const older = this.#receipts.findIndex(({ createdAt }) => createdAt < receipt.createdAt);
+    this.#receipts.splice(older < 0 ? this.#receipts.length : older, 0, receipt);
     if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
     this.#render();
   }

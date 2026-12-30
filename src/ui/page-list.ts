@@ -3,7 +3,7 @@ import { h } from "../dom.ts";
 import type { ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
 import { chevronDown } from "./icons.ts";
-import type { Received, ReceivedView } from "./received.ts";
+import { areShown, type Received, type ReceivedView } from "./received.ts";
 import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
 interface PageListOptions {
@@ -29,6 +29,7 @@ export class PageList implements ReceivedView {
   readonly #said = h("p", { class: "said", role: "status" });
   readonly element: HTMLElement;
   #limit = LISTED_ZAPS;
+  #shownIds: string[] = [];
   #received: Received | undefined;
   /** How many Zaps were there when the person asked for more. Undefined once they were told what came of it. */
   #askedAt: number | undefined;
@@ -59,20 +60,33 @@ export class PageList implements ReceivedView {
     const { text } = this.#options.card;
     const { verified, hasUnverified, state, failure } = received;
     const shown = verified.slice(0, this.#limit);
-    this.#place(shown);
+    if (!areShown(shown, this.#shownIds)) {
+      this.#place(shown);
+      this.#shownIds = shown.map(({ id }) => id);
+    }
 
     const isBroken = state === "unreachable" || state === "failed";
     const problem = state === "unreachable" ? text.unreachable : state === "failed" ? failure : "";
     this.#list.hidden = shown.length === 0;
     this.#box.hidden = shown.length > 0;
-    if (state === "loading") {
-      this.#box.className = "waiting";
-      this.#box.replaceChildren(h("span"), h("span"));
-    } else if (shown.length > 0) {
-      this.#box.replaceChildren();
+    if (shown.length > 0) {
+      // Without a class it is empty. Then the placeholders come back if the list ever empties again.
+      if (this.#box.className !== "") {
+        this.#box.className = "";
+        this.#box.replaceChildren();
+      }
+    } else if (state === "loading") {
+      // As with the bolt below, they stay as they are while receipts keep arriving.
+      if (this.#box.className !== "waiting") {
+        this.#box.className = "waiting";
+        this.#box.replaceChildren(h("span"), h("span"));
+      }
     } else if (isBroken || hasUnverified) {
-      this.#box.className = "message";
-      this.#box.replaceChildren(isBroken ? problem : text.noneVerified);
+      const message = isBroken ? problem : text.noneVerified;
+      if (this.#box.className !== "message" || this.#box.textContent !== message) {
+        this.#box.className = "message";
+        this.#box.replaceChildren(message);
+      }
     } else if (this.#box.className !== "empty") {
       // It stays as it is on the next update, so that the bolt doesn't start over.
       this.#box.className = "empty";
