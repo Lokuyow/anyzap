@@ -6,8 +6,6 @@ export const DEFAULT_RELAYS = [
   "wss://relay.primal.net",
   "wss://relay.ditto.pub",
   "wss://nos.lol",
-  // Often unreachable, so nothing may depend on it. Older receipts are on it.
-  "wss://relay.damus.io",
 ];
 
 /** Relays that are always asked for profiles (kind 0) and relay lists (kind 10002). Those above aren't. */

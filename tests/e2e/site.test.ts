@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { now, person, profileEvent, receipt, sign } from "../fixtures.ts";
 import { assertNothingCutOff, launch, World } from "./harness.ts";
 
-const DAMUS = "wss://relay.damus.io";
+const PRIMAL = "wss://relay.primal.net";
 const INBOX = "wss://inbox.test";
 const alice = person();
 const bob = person();
@@ -23,7 +23,7 @@ after(() => browser.close());
 
 const world = () =>
   new World(wallet, {
-    [DAMUS]: {
+    [PRIMAL]: {
       events: [
         post,
         receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 10_000_000, comment: "いつもありがとう！" }),
@@ -35,7 +35,7 @@ const world = () =>
       events: [
         profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }),
         profileEvent(bob, { name: "Bob" }),
-        sign(alice, { kind: 10002, tags: [["r", INBOX, "read"], ["r", "wss://outbox.test", "write"], ["r", DAMUS]] }),
+        sign(alice, { kind: 10002, tags: [["r", INBOX, "read"], ["r", "wss://outbox.test", "write"], ["r", PRIMAL]] }),
       ],
     },
   });
@@ -316,7 +316,7 @@ for (const [kind, name] of [["unbroken", "寿".repeat(3000)], ["spaced", "Very l
     w.relays["wss://purplepag.es"]!.events.push(
       ...[alice, bob].map((by) => sign(by, { kind: 0, content: JSON.stringify({ name, lud16: address }), created_at: now() + 1 })),
     );
-    w.relays[DAMUS]!.events.push(receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, comment: name }));
+    w.relays[PRIMAL]!.events.push(receipt({ wallet, sender: bob, recipient: alice.pubkey, msats: 1000, comment: name }));
     const page = await setup(w, { mobile: true });
     const height = async (selector: string) => (await page.locator(selector).first().boundingBox())!.height;
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -368,7 +368,7 @@ test("a shared link opens the form only on a press, names the real recipient, an
   await page.getByRole("button", { name: "1 satを送る" }).click();
   await assertNothingCutOff(page);
   await page.locator(".invoice-view").waitFor();
-  w.payLastOrder(DAMUS);
+  w.payLastOrder(PRIMAL);
   await page.getByText("Zapが届きました").waitFor();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.locator(".share .amount .number").allInnerTexts(), ["1"]);

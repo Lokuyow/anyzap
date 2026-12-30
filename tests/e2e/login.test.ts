@@ -22,7 +22,7 @@ after(() => browser.close());
 
 const world = () =>
   new World(wallet, {
-    "wss://relay.damus.io": { events: [] },
+    "wss://relay.primal.net": { events: [] },
     "wss://purplepag.es": {
       events: [profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }), profileEvent(bob, { name: "Bob", picture: PICTURE })],
     },
@@ -136,7 +136,7 @@ test("signs with the account that is logged in, which the form shows from the st
   await page.getByRole("button", { name: "自分の公開鍵を入れる", exact: true }).first().click();
   assert.equal(await page.getByRole("textbox", { name: "対象のIDかURL" }).inputValue(), npubEncode(bob.pubkey));
   // The usual relays have the Zaps, but nobody asks them who somebody is.
-  assert.ok(w.asked.some(({ relay }) => relay === "wss://relay.damus.io"));
+  assert.ok(w.asked.some(({ relay }) => relay === "wss://relay.primal.net"));
   assert.deepEqual(w.askedForProfiles, ["wss://purplepag.es"]);
   await shoot(page, "44-logged-in-setup");
 

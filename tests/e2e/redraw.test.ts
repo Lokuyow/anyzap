@@ -104,7 +104,7 @@ test("reads the recipient's relays that turn up while the last page is on its wa
     const fake = zaps(70, 1000, { wallet: person() });
     const list = sign(alice, { kind: 10002, content: "", tags: [["r", INBOX, "read"]] });
     const w = new World(wallet, {
-      "wss://relay.damus.io": { events: fake, delayMs: 500 },
+      "wss://relay.primal.net": { events: fake, delayMs: 500 },
       "wss://nos.lol": { events: [] },
       "wss://relay.ditto.pub": { events: [] },
       [INBOX]: { events: [zap(21)] },
@@ -119,7 +119,7 @@ test("reads the recipient's relays that turn up while the last page is on its wa
     assert.equal(order.findIndex(({ relay }) => relay === INBOX), 9, show);
     // And not so late that the list was done: then it would have gone on with another page.
     await page.waitForTimeout(1000);
-    assert.equal(w.asked.filter(({ relay, filters }) => relay === "wss://relay.damus.io" && filters[0]!.limit === 20).length, 3, show);
+    assert.equal(w.asked.filter(({ relay, filters }) => relay === "wss://relay.primal.net" && filters[0]!.limit === 20).length, 3, show);
     await page.context().close();
   }
 });
