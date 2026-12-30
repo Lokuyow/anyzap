@@ -202,26 +202,41 @@ test("the row stays one line, however many Zaps there are, and opens the list", 
   await page.locator(".dialog-list .card").nth(14).waitFor();
 });
 
-test("the row leaves no room unused when more Zaps wait, and doesn't stretch a few", async () => {
+test("the row moves Zaps closer to fit one more, or widens them, and doesn't stretch a few", async () => {
   const measure = async (count: number, width: number) => {
     const page = await world(zaps(count)).page(browser, `<div style="width: ${width}px">${element('show="row"')}</div>`);
     await page.locator(".chip").nth(count - 1).waitFor({ state: "attached" });
+    // The row is fitted in the frame after its size changed.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const sizes = await page.locator(".supporters").evaluate((row) => {
       const box = row.getBoundingClientRect();
-      const chips = [...row.querySelectorAll(".chip")].map((chip) => chip.getBoundingClientRect());
-      const shown = chips.filter(({ top }) => top < box.bottom);
-      return { unused: box.right - shown.at(-1)!.right, shown: shown.length, width: shown[0]!.width };
+      const chips = [...row.querySelectorAll<HTMLElement>(".chip")];
+      const shown = chips.filter((chip) => chip.getBoundingClientRect().top < box.bottom);
+      return {
+        unused: box.right - shown.at(-1)!.getBoundingClientRect().right,
+        shown: shown.length,
+        width: shown[0]!.getBoundingClientRect().width,
+        squeeze: Number((row as HTMLElement).style.getPropertyValue("--squeeze")),
+        isCut: shown.some((chip) => chip.scrollWidth > chip.clientWidth),
+      };
     });
     await page.context().close();
     return sizes;
   };
   const few = await measure(2, 600);
   assert.equal(few.shown, 2);
-  assert.ok(few.width < 90, JSON.stringify(few));
-  for (const width of [240, 345, 400]) {
+  assert.ok(few.width < 90 && few.squeeze === 0, JSON.stringify(few));
+  let squeezed = 0;
+  let widened = 0;
+  for (let width = 220; width <= 340; width += 10) {
     const many = await measure(10, width);
-    assert.ok(many.shown < 10 && Math.abs(many.unused) < 1, `${width}px: ${JSON.stringify(many)}`);
+    const said = `${width}px: ${JSON.stringify(many)}`;
+    assert.ok(many.shown < 10 && Math.abs(many.unused) < 1.5 && !many.isCut, said);
+    assert.ok(many.squeeze >= 0 && many.squeeze <= 1, said);
+    if (many.squeeze > 0) squeezed++;
+    else widened++;
   }
+  assert.ok(squeezed > 0 && widened > 0, `${squeezed} squeezed, ${widened} widened`);
 });
 
 test("in a narrow place, keeps the name next to the picture and puts the amount below them", async () => {

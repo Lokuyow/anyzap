@@ -159,6 +159,7 @@
 /*
  * What doesn't fit wraps to a second line, which is cut off. So the row never pushes the page down.
  * Those in the first line then share the room that is left. If all fit, none is left to share.
+ * If one more nearly fits, page-row.ts sets --squeeze, up to 1, to move them closer together.
  */
 .supporters {
   display: flex;
@@ -172,14 +173,18 @@
   text-align: start;
 }
 
+.is-measuring .chip {
+  flex-grow: 0;
+}
+
 .chip {
   display: inline-flex;
   flex-grow: 1;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: calc(6px - 3px * var(--squeeze, 0));
   height: 34px;
-  padding: 0 9px 0 5px;
+  padding: 0 calc(9px - 5px * var(--squeeze, 0)) 0 calc(5px - 3px * var(--squeeze, 0));
   border-radius: 5px;
   background: var(--top, var(--plain));
   color: var(--on-top, inherit);
