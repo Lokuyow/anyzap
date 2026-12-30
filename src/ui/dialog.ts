@@ -11,7 +11,7 @@ import {
 } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { CLOCK_MARGIN_SECONDS, ZapFeed } from "../feed.ts";
-import { receiptRelays } from "../inbox.ts";
+import { ReceiptRoute } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
 import { markStrictAddress, needsStrictAddress, requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
@@ -67,7 +67,7 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #explicitRecipient: string | undefined;
   #recipientPubkey: string | undefined;
   /** Where the receipt of a new Zap is requested. */
-  #receiptRelays: Promise<string[]>;
+  readonly #receiptRoute: ReceiptRoute;
   readonly #feed: ZapFeed;
   readonly #recipient: Recipient;
   readonly #list: ListView;
@@ -119,7 +119,7 @@ export class ZapDialog implements ZapDialogHandle {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_CACHE_TTL_MS) : undefined;
     this.#cached = cached;
     this.#hasUnreadRelays = this.#relays.some((relay) => !cached?.relays.includes(relay));
-    this.#receiptRelays = Promise.resolve(this.#relays);
+    this.#receiptRoute = new ReceiptRoute(client, this.#relays, signal);
     const amountColors = options.amountColors ?? true;
 
     this.#feed = new ZapFeed(
@@ -208,7 +208,7 @@ export class ZapDialog implements ZapDialogHandle {
           // Relays that the page names are the only ones to use.
           if (configured.length > 0) return;
           const inbox = readRelays(list);
-          this.#receiptRelays = receiptRelays(client, pubkey, inbox, signal);
+          this.#receiptRoute.setInbox(pubkey, inbox);
           if (this.#feed.addRelays(inbox)) {
             if (this.#listStarted) this.#list.resume();
             else this.#hasUnreadRelays = true;
@@ -293,7 +293,10 @@ export class ZapDialog implements ZapDialogHandle {
     closeButton.addEventListener("click", () => this.close());
     this.#back.addEventListener("click", () => this.#leave("send"));
     this.#zapButton.addEventListener("click", () => {
-      if (this.#recipient.retry()) this.#send.clearError();
+      if (this.#recipient.retry()) {
+        this.#receiptRoute.reset();
+        this.#send.clearError();
+      }
       this.#show("send");
       this.#focus();
     });
@@ -344,6 +347,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.hidden = view !== "invoice";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
+    if (view === "send") this.#receiptRoute.prepare();
     if (view === "list" && this.#dialog.open) this.#startList();
   }
 
@@ -395,7 +399,7 @@ export class ZapDialog implements ZapDialogHandle {
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
       const { target, pubkey, provider } = await this.#recipient.settled();
-      const relays = await this.#receiptRelays;
+      const relays = await this.#receiptRoute.relays();
       if (abandoned()) return;
       const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
         const template = buildZapRequest({
