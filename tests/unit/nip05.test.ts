@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { verifyNip05 } from "../../src/nip05.ts";
-import { Nip05Cache } from "../../src/nip05.ts";
+import { createNip05Verifier } from "../../src/nip05.ts";
 
 const PUBKEY = "ab".repeat(32);
 const OTHER = "cd".repeat(32);
@@ -16,6 +15,10 @@ function answer(respond: (init: RequestInit) => Response | Promise<Response>): v
   }) as typeof fetch;
 }
 const names = (value: unknown, status = 200) => answer(() => Response.json({ names: value }, { status }));
+
+/** Looks up with nothing remembered from before. */
+const verifyNip05 = (nip05: string | undefined, pubkey: string, timeoutMs?: number) =>
+  createNip05Verifier({ timeoutMs })(nip05, pubkey);
 
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -84,125 +87,59 @@ test("gives up on a domain that doesn't answer", async () => {
   clearTimeout(alive);
 });
 
-test("Nip05Cache deduplicates concurrent lookups for the same name", async () => {
-  const cache = new Nip05Cache();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  answer(async () => {
-    await gate;
-    return Response.json({ names: { alice: PUBKEY } });
-  });
-  const pending = Array.from({ length: 5 }, () => cache.verify("alice@example.com", PUBKEY));
-  release();
-  const results = await Promise.all(pending);
-  assert.deepEqual(results, Array(5).fill("alice@example.com"));
+test("asks once for lookups of one address that run at the same time", async () => {
+  const verify = createNip05Verifier();
+  names({ _: PUBKEY });
+  const results = await Promise.all([
+    verify("_@example.com", PUBKEY),
+    verify("example.com", PUBKEY),
+    verify("example.com", OTHER),
+  ]);
+  assert.deepEqual(results, ["@example.com", "example.com", undefined]);
   assert.equal(asked.length, 1);
 });
 
-test("Nip05Cache reuses a confirmed lookup within its TTL", async () => {
-  const cache = new Nip05Cache();
+test("uses an answer again, for whoever claims the name", async () => {
+  const verify = createNip05Verifier();
   names({ alice: PUBKEY });
-  assert.equal(await cache.verify("alice@example.com", PUBKEY), "alice@example.com");
-  assert.equal(await cache.verify("alice@example.com", PUBKEY), "alice@example.com");
+  assert.equal(await verify("alice@example.com", OTHER), undefined);
+  assert.equal(await verify("alice@example.com", PUBKEY), "alice@example.com");
   assert.equal(asked.length, 1);
 });
 
-test("Nip05Cache shares one lookup between _@domain and domain", async () => {
-  const cache = new Nip05Cache();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  answer(async () => {
-    await gate;
-    return Response.json({ names: { _: PUBKEY } });
-  });
-  const first = cache.verify("_@example.com", PUBKEY);
-  const second = cache.verify("example.com", PUBKEY);
-  release();
-  assert.deepEqual(await Promise.all([first, second]), ["@example.com", "example.com"]);
-  assert.equal(asked.length, 1);
-});
-
-test("Nip05Cache shares one lookup across different pubkeys claiming the same name", async () => {
-  const cache = new Nip05Cache();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  answer(async () => {
-    await gate;
-    return Response.json({ names: { alice: PUBKEY } });
-  });
-  const first = cache.verify("alice@example.com", PUBKEY);
-  const second = cache.verify("alice@example.com", OTHER);
-  release();
-  const results = await Promise.all([first, second]);
-  assert.deepEqual(results, ["alice@example.com", undefined]);
-  assert.equal(asked.length, 1);
-  assert.equal(await cache.verify("alice@example.com", OTHER), undefined);
-  assert.equal(await cache.verify("alice@example.com", PUBKEY), "alice@example.com");
-  assert.equal(asked.length, 1);
-});
-
-test("Nip05Cache preserves case sensitivity of names", async () => {
-  const cache = new Nip05Cache();
-  answer(() => Response.json({ names: { Bob: PUBKEY, bob: OTHER } }));
-  assert.equal(await cache.verify("Bob@example.com", PUBKEY), "Bob@example.com");
-  assert.equal(await cache.verify("bob@example.com", OTHER), "bob@example.com");
+test("keeps names that differ in case apart", async () => {
+  const verify = createNip05Verifier();
+  names({ Bob: PUBKEY, bob: OTHER });
+  assert.equal(await verify("Bob@example.com", PUBKEY), "Bob@example.com");
+  assert.equal(await verify("bob@example.com", OTHER), "bob@example.com");
   assert.equal(asked.length, 2);
 });
 
-test("Nip05Cache refetches after TTL expiry", async () => {
-  const cache = new Nip05Cache(20);
+test("asks again once an answer is old", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const verify = createNip05Verifier({ ttlMs: 1000 });
   names({ alice: PUBKEY });
-  assert.equal(await cache.verify("alice@example.com", PUBKEY), "alice@example.com");
+  await verify("alice@example.com", PUBKEY);
+  t.mock.timers.tick(999);
+  await verify("alice@example.com", PUBKEY);
   assert.equal(asked.length, 1);
-  await new Promise((resolve) => setTimeout(resolve, 35));
-  assert.equal(await cache.verify("alice@example.com", PUBKEY), "alice@example.com");
+  t.mock.timers.tick(1);
+  assert.equal(await verify("alice@example.com", PUBKEY), "alice@example.com");
   assert.equal(asked.length, 2);
 });
 
-test("Nip05Cache does not cache failures or timeouts so retries work", async () => {
+test("asks again after a lookup that failed", async () => {
   const failures: Array<() => void> = [
     () => names({ alice: PUBKEY }, 500),
     () => names({ bob: PUBKEY }),
     () => answer(() => Promise.reject(new TypeError("offline"))),
-    () =>
-      answer(
-        (init) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))),
-      ),
   ];
   for (const fail of failures) {
-    const retryCache = new Nip05Cache();
+    const verify = createNip05Verifier();
     fail();
-    const keepAlive = setTimeout(() => {}, 1000);
-    assert.equal(await retryCache.verify("alice@example.com", PUBKEY, 10), undefined);
-    clearTimeout(keepAlive);
+    assert.equal(await verify("alice@example.com", PUBKEY), undefined);
     names({ alice: PUBKEY });
-    assert.equal(await retryCache.verify("alice@example.com", PUBKEY), "alice@example.com");
+    assert.equal(await verify("alice@example.com", PUBKEY), "alice@example.com");
     assert.equal(asked.length, 1);
   }
-});
-
-test("Nip05Cache evicts the oldest entry when exceeding 500 entries", async () => {
-  const cache = new Nip05Cache();
-  answer(() => {
-    const url = new URL(asked[asked.length - 1]!.url);
-    const name = url.searchParams.get("name")!;
-    return Response.json({ names: { [name]: PUBKEY } });
-  });
-  for (let i = 0; i < 501; i++) {
-    assert.equal(await cache.verify(`user${i}@example.com`, PUBKEY), `user${i}@example.com`);
-  }
-  assert.equal(asked.length, 501);
-  // Entry 1 and entry 500 should still be cached.
-  assert.equal(await cache.verify("user1@example.com", PUBKEY), "user1@example.com");
-  assert.equal(await cache.verify("user500@example.com", PUBKEY), "user500@example.com");
-  assert.equal(asked.length, 501);
-  // Entry 0 was evicted as the oldest insertion.
-  assert.equal(await cache.verify("user0@example.com", PUBKEY), "user0@example.com");
-  assert.equal(asked.length, 502);
 });

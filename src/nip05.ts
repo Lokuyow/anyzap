@@ -1,20 +1,42 @@
 import { NIP05_REGEX } from "nostr-tools/nip05";
 import { NIP05_CACHE_TTL_MS, NIP05_TIMEOUT_MS } from "./config.ts";
 
-const MAX_CACHE_ENTRIES = 500;
+/**
+ * Makes a function that gives the NIP-05 name as it is shown, if its domain gives it to this
+ * pubkey, and undefined if it doesn't or can't be asked. It never rejects.
+ *
+ * What a domain answered is used again for a few minutes. A lookup that gave no pubkey is
+ * forgotten, so that it is tried again.
+ */
+export function createNip05Verifier({ ttlMs = NIP05_CACHE_TTL_MS, timeoutMs = NIP05_TIMEOUT_MS } = {}) {
+  // By the address that is asked, so that _@domain and domain, and everybody who claims one
+  // name, share a request, also while it is on its way.
+  const lookups = new Map<string, { pubkey: Promise<string | undefined>; expiresAt: number }>();
 
-function parseNip05(nip05: string | undefined): { address: string; name: string; url: string } | undefined {
-  const match = nip05?.match(NIP05_REGEX);
-  if (!match) return undefined;
-  const [address, name = "_", domain] = match;
-  return {
-    address,
-    name,
-    url: `https://${domain}/.well-known/nostr.json?name=${encodeURIComponent(name)}`,
+  return async (nip05: string | undefined, pubkey: string): Promise<string | undefined> => {
+    const match = nip05?.match(NIP05_REGEX);
+    if (!match) return undefined;
+    const [address, name = "_", domain] = match;
+    const url = `https://${domain}/.well-known/nostr.json?name=${encodeURIComponent(name)}`;
+
+    let lookup = lookups.get(url);
+    if (!lookup || lookup.expiresAt <= Date.now()) {
+      const started = { pubkey: askDomain(url, name, timeoutMs), expiresAt: Infinity };
+      lookups.set(url, started);
+      void started.pubkey.then((found) => {
+        if (found === undefined) lookups.delete(url);
+        else started.expiresAt = Date.now() + ttlMs;
+      });
+      lookup = started;
+    }
+    return (await lookup.pubkey) === pubkey ? address.replace(/^_@/, "@") : undefined;
   };
 }
 
-async function fetchNip05Pubkey(name: string, url: string, timeoutMs: number): Promise<string | undefined> {
+export const verifyNip05 = createNip05Verifier();
+
+/** The pubkey that the answer at this address has for the name. Never rejects. */
+async function askDomain(url: string, name: string, timeoutMs: number): Promise<string | undefined> {
   try {
     // NIP-05 says not to follow redirects.
     const response = await fetch(url, {
@@ -23,85 +45,10 @@ async function fetchNip05Pubkey(name: string, url: string, timeoutMs: number): P
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status !== 200) return undefined;
-    const data = (await response.json()) as { names?: Record<string, unknown> } | null;
-    const names = data?.names;
-    const value = names && typeof names === "object" && Object.hasOwn(names, name) ? names[name] : undefined;
-    return typeof value === "string" ? value : undefined;
+    const { names } = (await response.json()) as { names: Record<string, unknown> };
+    const pubkey = names[name];
+    return typeof pubkey === "string" ? pubkey : undefined;
   } catch {
     return undefined;
   }
 }
-
-/**
- * The NIP-05 name as it is shown, if its domain gives it to this pubkey. Undefined if it doesn't,
- * or can't be asked. Never rejects.
- */
-export async function verifyNip05(
-  nip05: string | undefined,
-  pubkey: string,
-  timeoutMs = NIP05_TIMEOUT_MS,
-): Promise<string | undefined> {
-  const parsed = parseNip05(nip05);
-  if (!parsed) return undefined;
-  const resolved = await fetchNip05Pubkey(parsed.name, parsed.url, timeoutMs);
-  return resolved === pubkey ? parsed.address.replace(/^_@/, "@") : undefined;
-}
-
-/**
- * In-memory cache and in-flight deduplicator for NIP-05 lookups, keyed by normalized lookup URL so
- * `_@domain`, `domain`, and multiple pubkeys claiming the same name share one request.
- * Only confirmed responses are cached so failures and timeouts can be retried.
- */
-export class Nip05Cache {
-  readonly #ttlMs: number;
-  readonly #resolved = new Map<string, { pubkey: string; expiresAt: number }>();
-  readonly #pending = new Map<string, Promise<string | undefined>>();
-
-  constructor(ttlMs = NIP05_CACHE_TTL_MS) {
-    this.#ttlMs = ttlMs;
-  }
-
-  async verify(
-    nip05: string | undefined,
-    pubkey: string,
-    timeoutMs = NIP05_TIMEOUT_MS,
-  ): Promise<string | undefined> {
-    const parsed = parseNip05(nip05);
-    if (!parsed) return undefined;
-    const resolved = await this.#lookup(parsed.name, parsed.url, timeoutMs);
-    return resolved === pubkey ? parsed.address.replace(/^_@/, "@") : undefined;
-  }
-
-  #lookup(name: string, url: string, timeoutMs: number): Promise<string | undefined> {
-    const cached = this.#resolved.get(url);
-    if (cached) {
-      if (cached.expiresAt > Date.now()) return Promise.resolve(cached.pubkey);
-      this.#resolved.delete(url);
-    }
-    const inflight = this.#pending.get(url);
-    if (inflight) return inflight;
-
-    const request = fetchNip05Pubkey(name, url, timeoutMs)
-      .then((resolved) => {
-        if (resolved !== undefined) this.#store(url, resolved);
-        return resolved;
-      })
-      .finally(() => {
-        if (this.#pending.get(url) === request) this.#pending.delete(url);
-      });
-    this.#pending.set(url, request);
-    return request;
-  }
-
-  #store(url: string, pubkey: string): void {
-    this.#resolved.delete(url);
-    this.#resolved.set(url, { pubkey, expiresAt: Date.now() + this.#ttlMs });
-    while (this.#resolved.size > MAX_CACHE_ENTRIES) {
-      const oldest = this.#resolved.keys().next().value;
-      if (oldest === undefined) break;
-      this.#resolved.delete(oldest);
-    }
-  }
-}
-
-export const nip05Cache = new Nip05Cache();

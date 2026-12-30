@@ -1,7 +1,7 @@
 import { nprofileEncode, npubEncode } from "nostr-tools/nip19";
 import { amountClasses } from "../config.ts";
 import { formatAge, formatSats, h, unitOf } from "../dom.ts";
-import { nip05Cache } from "../nip05.ts";
+import { verifyNip05 } from "../nip05.ts";
 import type { ProfileStore } from "../profiles.ts";
 import { referenceUrl, type Reference, type ReferenceLoader } from "../references.ts";
 import { shorten } from "../target.ts";
@@ -130,7 +130,7 @@ export class ZapCard {
       // A newer profile with the same name changes nothing. One that failed is tried again.
       if (!checkNames || nip05 === checked) return;
       checked = nip05;
-      void nip05Cache.verify(nip05, sender).then((result) => {
+      void verifyNip05(nip05, sender).then((result) => {
         if (signal.aborted || nip05 !== checked) return;
         if (!result) checked = undefined;
         else id.textContent = verified = result;
