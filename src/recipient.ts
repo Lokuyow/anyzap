@@ -227,6 +227,8 @@ export class Recipient {
   }
 
   async #collectEvent(relays: string[], filter: Filter): Promise<void> {
+    // A signal that has aborted already says nothing more to the listener below.
+    if (this.#signal.aborted) return;
     const enough = new AbortController();
     const stop = () => enough.abort();
     this.#signal.addEventListener("abort", stop);
