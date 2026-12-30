@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { npubEncode } from "nostr-tools/nip19";
+import { naddrEncode, noteEncode, npubEncode } from "nostr-tools/nip19";
 import { PAGE_SIZE, STRAGGLER_MS } from "../../src/config.ts";
 import { ZapFeed } from "../../src/feed.ts";
 import { parseTarget } from "../../src/target.ts";
-import type { NostrEvent } from "../../src/types.ts";
+import type { Filter, NostrEvent } from "../../src/types.ts";
 import { now, person, receipt, sign } from "../fixtures.ts";
 import { fakeClient } from "./fake-client.ts";
 
@@ -290,4 +290,72 @@ test("closing the list before any relay has answered doesn't call them unreachab
   await new Promise((resolve) => setTimeout(resolve, 20));
   feed.close();
   assert.equal(await loading, "end");
+});
+
+/** A client that notes every live subscription, and whether it was closed. */
+function trackSubscriptions() {
+  const subs: Array<{ filter: Filter; isClosed: boolean }> = [];
+  const client = {
+    ...fakeClient({}).client,
+    subscribe(_urls: string[], filter: Filter) {
+      const entry = { filter, isClosed: false };
+      subs.push(entry);
+      return () => void (entry.isClosed = true);
+    },
+  };
+  return { client, subs };
+}
+
+test("stops listening until it is asked again", async () => {
+  const { client, subs } = trackSubscriptions();
+  const feed = new ZapFeed(client, target, ["wss://a.test"], () => {});
+  await target;
+
+  feed.expectFrom(alice.pubkey);
+  feed.stopListening();
+  assert.equal(feed.isListening, false);
+  assert.ok(subs[0]!.isClosed);
+  // Another relay doesn't start it again.
+  feed.addRelays(["wss://b.test"]);
+  assert.equal(subs.length, 1);
+
+  feed.expectFrom(alice.pubkey);
+  assert.equal(subs.length, 2);
+  feed.close();
+  assert.ok(subs[1]!.isClosed);
+});
+
+test("doesn't subscribe when it is stopped before the target is known", async () => {
+  const { client, subs } = trackSubscriptions();
+  const feed = new ZapFeed(client, Promise.resolve(await target), ["wss://a.test"], () => {});
+  feed.listen();
+  feed.stopListening();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(subs.length, 0);
+});
+
+test("subscribes again for an expected payment only where that changes what is asked for", async () => {
+  const id = "a".repeat(64);
+  const address = `30023:${alice.pubkey}:hello`;
+  const cases = [
+    { about: await target, recipient: alice.pubkey, isSame: true },
+    { about: await target, recipient: person().pubkey, isSame: false },
+    { about: parseTarget(noteEncode(id)), recipient: alice.pubkey, isSame: false },
+    { about: parseTarget(naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "hello" })), recipient: alice.pubkey, isSame: false },
+  ];
+  for (const { about, recipient, isSame } of cases) {
+    const { client, subs } = trackSubscriptions();
+    const feed = new ZapFeed(client, Promise.resolve(about), ["wss://a.test"], () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    feed.listen();
+    feed.expectFrom(recipient);
+    feed.expectFrom(undefined);
+    assert.equal(subs.length, isSame ? 1 : 3);
+    if (!isSame) {
+      assert.deepEqual(subs[1]!.filter["#p"], [recipient]);
+      assert.deepEqual({ ...subs[2]!.filter, since: undefined }, { ...about.receiptFilter, since: undefined });
+    }
+    feed.close();
+    assert.ok(subs.every(({ isClosed }) => isClosed));
+  }
 });
