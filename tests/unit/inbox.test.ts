@@ -5,7 +5,7 @@ import { ReceiptRoute, receiptRelays } from "../../src/inbox.ts";
 import type { RelayClient } from "../../src/relay.ts";
 
 const RECIPIENT = "a".repeat(64);
-const [FIRST_DEFAULT, SECOND_DEFAULT] = DEFAULT_RELAYS as [string, string];
+const [, SECOND_DEFAULT] = DEFAULT_RELAYS as [string, string];
 const A = "wss://a.test";
 const B = "wss://b.test";
 
@@ -54,13 +54,14 @@ test("asks each inbox relay on its own for one receipt of the recipient", () => 
   }
 });
 
-test("adds one usual relay to the inbox, unless the inbox already has one", async () => {
+test("adds all the usual relays to the inbox, each only once", async () => {
   const inbox = [A, B];
-  assert.deepEqual(await choose(inbox, [true, true]), [A, B, FIRST_DEFAULT]);
+  assert.deepEqual(await choose(inbox, [true, true]), [A, B, ...DEFAULT_RELAYS]);
   // The list that came in stays as it was.
   assert.deepEqual(inbox, [A, B]);
-  assert.deepEqual(await choose([A, SECOND_DEFAULT], [true, true]), [A, SECOND_DEFAULT]);
-  assert.deepEqual(await choose([FIRST_DEFAULT], [true]), [FIRST_DEFAULT]);
+  // A usual relay in the inbox doesn't stand for the others: a wallet can fail to write to it.
+  const others = DEFAULT_RELAYS.filter((relay) => relay !== SECOND_DEFAULT);
+  assert.deepEqual(await choose([A, SECOND_DEFAULT], [true, true]), [A, SECOND_DEFAULT, ...others]);
 });
 
 test("is content with one relay that answers, and keeps the silent ones in the list", async () => {
@@ -70,7 +71,7 @@ test("is content with one relay that answers, and keeps the silent ones in the l
   asked[1]!.answer(true);
   await settle();
   // The other relay hasn't answered yet.
-  assert.deepEqual(chosen, [A, B, FIRST_DEFAULT]);
+  assert.deepEqual(chosen, [A, B, ...DEFAULT_RELAYS]);
 });
 
 test("waits for the rest when the first relay fails", async () => {
@@ -82,7 +83,7 @@ test("waits for the rest when the first relay fails", async () => {
   assert.equal(chosen, undefined);
   asked[1]!.answer(true);
   await settle();
-  assert.deepEqual(chosen, [A, B, FIRST_DEFAULT]);
+  assert.deepEqual(chosen, [A, B, ...DEFAULT_RELAYS]);
 });
 
 test("takes the usual relays when none of the inbox relays answers", async () => {
@@ -102,7 +103,7 @@ test("stops the other probes once one relay has answered", async () => {
   const abort = new AbortController();
   const result = receiptRelays(client, RECIPIENT, [A, B], abort.signal);
   asked[0]!.answer(true);
-  assert.deepEqual(await result, [A, B, FIRST_DEFAULT]);
+  assert.deepEqual(await result, [A, B, ...DEFAULT_RELAYS]);
   assert.equal(asked[1]!.signal?.aborted, true);
   // Only the probes end. The signal is the whole dialog's.
   assert.equal(abort.signal.aborted, false);
@@ -151,7 +152,7 @@ test("a route tries the inbox only once the form is shown", async () => {
   r.prepare();
   assert.deepEqual(tried(asked), [B]);
   asked[0]!.answer(true);
-  assert.deepEqual(await r.relays(), [B, FIRST_DEFAULT]);
+  assert.deepEqual(await r.relays(), [B, ...DEFAULT_RELAYS]);
 });
 
 test("a route tries again only for other relays or another recipient", () => {
@@ -178,7 +179,7 @@ test("a route waits for the newer list that arrives meanwhile", async () => {
   assert.equal(chosen, undefined);
   asked[1]!.answer(true);
   await settle();
-  assert.deepEqual(chosen, [B, FIRST_DEFAULT]);
+  assert.deepEqual(chosen, [B, ...DEFAULT_RELAYS]);
 });
 
 test("a route asks the same relays again after a reset", async () => {
@@ -191,7 +192,7 @@ test("a route asks the same relays again after a reset", async () => {
   r.prepare();
   assert.deepEqual(tried(asked), [A, A]);
   asked[1]!.answer(true);
-  assert.deepEqual(await r.relays(), [A, FIRST_DEFAULT]);
+  assert.deepEqual(await r.relays(), [A, ...DEFAULT_RELAYS]);
 });
 
 test("a route ends its probes with the dialog, and tries nothing after that", async () => {

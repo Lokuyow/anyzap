@@ -27,7 +27,7 @@ after(() => browser.close());
 
 const world = () =>
   new World(wallet, {
-    "wss://relay.damus.io": { events: [] },
+    "wss://relay.primal.net": { events: [] },
     "wss://purplepag.es": {
       events: [profileEvent(alice, { name: "Alice", lud16: "alice@good.wallet.test" }), profileEvent(bob, { name: "Bob" })],
     },

@@ -62,7 +62,7 @@ const amounts = (page: Page) => page.locator(".dialog-list .amount .number").all
 test("asks for the receipt where the recipient reads, and sees it arrive there", async () => {
   const w = world();
   const page = await w.page(browser, button());
-  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+  assert.deepEqual(await send(page, w), [IN, BOTH, ...DEFAULT_RELAYS]);
   w.payLastOrder(IN);
   await page.getByText("Your Zap has arrived").waitFor();
   assert.deepEqual(await amounts(page), ["1"]);
@@ -125,7 +125,7 @@ test("uses the usual relays if the recipient's can't be reached, and soon if the
   // One that works is enough.
   const w = world([LIST], { [IN]: { events: [], down: true } });
   const page = await w.page(browser, button());
-  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+  assert.deepEqual(await send(page, w), [IN, BOTH, ...DEFAULT_RELAYS]);
 });
 
 test("waits for a newer relay list, as it does for a newer Lightning address", async () => {
@@ -135,7 +135,7 @@ test("waits for a newer relay list, as it does for a newer Lightning address", a
   });
   const page = await w.page(browser, button());
   // Pressed before the newer list is there.
-  assert.deepEqual(await send(page, w), ["wss://new.test", DEFAULT]);
+  assert.deepEqual(await send(page, w), ["wss://new.test", ...DEFAULT_RELAYS]);
   w.payLastOrder("wss://new.test");
   await page.getByText("Your Zap has arrived").waitFor();
   await page.locator(".amount").getByText(/^3$/).waitFor();
@@ -709,7 +709,7 @@ test("asks for the receipt where the recipient reads when the form is reached fr
   const page = await w.page(browser, button('data-anyzap-view="list"'));
   await page.locator("#open").click();
   await page.locator(".dialog-list").getByText("42").waitFor();
-  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+  assert.deepEqual(await send(page, w), [IN, BOTH, ...DEFAULT_RELAYS]);
 });
 
 test("takes the relay list that arrived while only the list was shown", async () => {
@@ -721,7 +721,7 @@ test("takes the relay list that arrived while only the list was shown", async ()
   const page = await w.page(browser, button('data-anyzap-view="list"'));
   await page.locator("#open").click();
   await page.locator(".dialog-list").getByText("3", { exact: true }).waitFor();
-  assert.deepEqual(await send(page, w), [added, DEFAULT]);
+  assert.deepEqual(await send(page, w), [added, ...DEFAULT_RELAYS]);
 });
 
 test("takes a newer relay list though the older one's relays are still silent", async () => {
@@ -733,7 +733,7 @@ test("takes a newer relay list though the older one's relays are still silent", 
     "wss://new.test": { events: [] },
   });
   const page = await w.page(browser, button());
-  assert.deepEqual(await send(page, w), ["wss://new.test", DEFAULT]);
+  assert.deepEqual(await send(page, w), ["wss://new.test", ...DEFAULT_RELAYS]);
 });
 
 test("asks for the receipt in the same place after a newer list that only changes where the recipient writes", async () => {
@@ -743,7 +743,7 @@ test("asks for the receipt in the same place after a newer list that only change
     "wss://out2.test": { events: [] },
   });
   const page = await w.page(browser, button());
-  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+  assert.deepEqual(await send(page, w), [IN, BOTH, ...DEFAULT_RELAYS]);
 });
 
 test("doesn't try the recipient's relays when the page names its own", async () => {

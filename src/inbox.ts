@@ -4,9 +4,10 @@ import type { RelayClient } from "./relay.ts";
 /**
  * Where the receipt of a new Zap should go: to the relays that the recipient reads from.
  *
- * A wallet may not be allowed to write to any of those, and nobody would hear of it. So one of the
- * usual relays is always there too, since that is where every widget looks. They stand in for the
- * recipient's own if this browser can't read any of those, because then the receipt wouldn't show up.
+ * A wallet may not manage to write to any of those, and nobody would hear of it. So all the usual
+ * relays are always there too, since that is where every widget looks. Just one of them isn't
+ * enough, because a wallet can fail on that one too. They stand in for the recipient's own if this
+ * browser can't read any of those, because then the receipt wouldn't show up.
  */
 export async function receiptRelays(
   client: RelayClient,
@@ -15,7 +16,7 @@ export async function receiptRelays(
   signal: AbortSignal,
 ): Promise<string[]> {
   if (inbox.length === 0 || !(await anyAnswers(client, recipient, inbox, signal))) return DEFAULT_RELAYS;
-  return inbox.some((relay) => DEFAULT_RELAYS.includes(relay)) ? inbox : [...inbox, DEFAULT_RELAYS[0]!];
+  return [...new Set([...inbox, ...DEFAULT_RELAYS])];
 }
 
 /**

@@ -3,9 +3,9 @@
  * A button that names relays of its own uses only those.
  */
 export const DEFAULT_RELAYS = [
-  "wss://relay.damus.io",
-  "wss://nos.lol",
+  "wss://relay.primal.net",
   "wss://relay.ditto.pub",
+  "wss://nos.lol",
 ];
 
 /** Relays that are always asked for profiles (kind 0) and relay lists (kind 10002). Those above aren't. */
