@@ -205,7 +205,7 @@ npm run test:e2e   # in a browser, with relays and a wallet inside the test
 
 To raise the version, run `npm run bump:patch`, `bump:minor` or `bump:major` with nothing uncommitted. It stops if the current version isn't on npm yet, and otherwise asks before it goes on. Then it runs the type check and the unit tests, writes the new version to `package.json` and `package-lock.json`, and makes a commit and a tag such as `v1.2.3`. It doesn't push or publish: push with `git push`, without the tag.
 
-To publish the version on `main`, run `npm run release`. It switches to `main`, drops changes in `assets`, pulls, installs with `npm ci`, shows what `npm publish --dry-run` would publish, and publishes if you answer `y`. After that it tags the published commit, such as `v1.2.3`, and pushes the tag.
+To publish the version on `main`, run `npm run release`. It first checks that npm is logged in as an owner of the package, running `npm login` if it isn't logged in. Then it switches to `main`, drops changes in `assets`, pulls, installs with `npm ci`, shows what `npm publish --dry-run` would publish, and publishes if you answer `y`. After that it tags the published commit, such as `v1.2.3`, and pushes the tag.
 
 ## Credits
 
