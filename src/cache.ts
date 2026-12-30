@@ -1,4 +1,4 @@
-import { PAGE_SIZE, ROW_ZAPS } from "./config.ts";
+import { FEED_STALE_TTL_MS, PAGE_SIZE, ROW_ZAPS } from "./config.ts";
 import type { ZapProvider } from "./lnurl.ts";
 import type { Profile } from "./profiles.ts";
 import type { Filter } from "./types.ts";
@@ -113,12 +113,14 @@ export class PersistentCache {
     const map = this.#feedMap();
     const entry = map.get(key);
     if (!entry) return undefined;
-    if (Date.now() - entry.cachedAt >= maxAgeMs) {
+    const age = Date.now() - entry.cachedAt;
+    if (age < maxAgeMs) return entry;
+    // Too old for this caller, but the list in the page can still show it while newer ones load.
+    if (age >= FEED_STALE_TTL_MS) {
       map.delete(key);
       this.#save("feeds", map);
-      return undefined;
     }
-    return entry;
+    return undefined;
   }
 
   setFeed(key: string, feed: Omit<CachedFeed, "cachedAt">, cachedAt = Date.now()): void {
