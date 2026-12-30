@@ -441,7 +441,7 @@ export class ProfileStore {
         },
       ]);
     }
-    if (entries.length > 0) this.#cache.setProfiles(entries);
+    this.#cache.setProfiles(entries);
   }
 
   /** The id of the event that `get` returns the profile from. */

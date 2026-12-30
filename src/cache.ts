@@ -86,19 +86,15 @@ export class PersistentCache {
   }
 
   setProfile(pubkey: string, entry: CachedProfileEntry): void {
-    const map = this.#profileMap();
-    map.set(pubkey, entry);
-    this.#save("profiles", map);
+    this.setProfiles([[pubkey, entry]]);
   }
 
-  setProfiles(entries: Iterable<[string, CachedProfileEntry]>): void {
+  /** Saves several profiles with a single write, because each write serializes all of them. */
+  setProfiles(entries: ReadonlyArray<readonly [string, CachedProfileEntry]>): void {
+    if (entries.length === 0) return;
     const map = this.#profileMap();
-    let changed = false;
-    for (const [pubkey, entry] of entries) {
-      map.set(pubkey, entry);
-      changed = true;
-    }
-    if (changed) this.#save("profiles", map);
+    for (const [pubkey, entry] of entries) map.set(pubkey, entry);
+    this.#save("profiles", map);
   }
 
   getProvider(url: string, ttlMs: number): ZapProvider | undefined {
@@ -169,14 +165,7 @@ export class PersistentCache {
     if (existing.receipts.some((item) => item.id === receipt.id || `${item.signer} ${item.invoice}` === payment)) {
       return;
     }
-    if (
-      !existing.isDone &&
-      existing.receipts.length === PAGE_SIZE &&
-      receipt.createdAt <= existing.receipts[PAGE_SIZE - 1]!.createdAt &&
-      (existing.until === undefined || existing.until >= existing.receipts[PAGE_SIZE - 1]!.createdAt)
-    ) {
-      return;
-    }
+    if (wouldBeCutOff(existing, receipt)) return;
     this.setFeed(
       key,
       {
@@ -287,6 +276,16 @@ export function feedKey(filter: Filter, ownRelays: string[], explicitRecipient?:
   }
   const relays = [...new Set(ownRelays)].sort().join(",");
   return `${JSON.stringify(normalized)}|${relays}|${explicitRecipient ?? ""}`;
+}
+
+/**
+ * Whether adding the receipt would leave the feed as it is, since `setFeed` would cut it off again.
+ * A feed that is done, or that has been read further than its oldest receipt, changes all the same.
+ */
+function wouldBeCutOff({ receipts, isDone, until }: CachedFeed, receipt: ZapReceipt): boolean {
+  if (isDone || receipts.length !== PAGE_SIZE) return false;
+  const oldest = receipts[PAGE_SIZE - 1]!.createdAt;
+  return receipt.createdAt <= oldest && (until === undefined || until >= oldest);
 }
 
 function trimTo<T extends Entry>(map: Map<string, T>, maxSize: number): void {
