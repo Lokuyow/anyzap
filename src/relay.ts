@@ -51,27 +51,29 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
     }
   };
 
-  const release = (relays: string[]) => {
-    for (const relay of new Set(relays)) {
-      const next = (active.get(relay) ?? 0) - 1;
-      if (next > 0) {
-        active.set(relay, next);
-        continue;
-      }
-      active.delete(relay);
-      clearIdle(relay);
-      if (idleDisconnectMs <= 0) {
-        pool.close([relay]);
-      } else {
-        idleTimers.set(
-          relay,
-          setTimeout(() => {
-            idleTimers.delete(relay);
-            if ((active.get(relay) ?? 0) === 0) pool.close([relay]);
-          }, idleDisconnectMs),
-        );
-      }
+  const releaseOne = (relay: string) => {
+    const next = (active.get(relay) ?? 0) - 1;
+    if (next > 0) {
+      active.set(relay, next);
+      return;
     }
+    active.delete(relay);
+    clearIdle(relay);
+    if (idleDisconnectMs <= 0) {
+      pool.close([relay]);
+    } else {
+      idleTimers.set(
+        relay,
+        setTimeout(() => {
+          idleTimers.delete(relay);
+          if ((active.get(relay) ?? 0) === 0) pool.close([relay]);
+        }, idleDisconnectMs),
+      );
+    }
+  };
+
+  const release = (relays: string[]) => {
+    for (const relay of new Set(relays)) releaseOne(relay);
   };
 
   return {
@@ -91,7 +93,7 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
           if (!subscription) return;
           open.delete(relay);
           subscription.close();
-          release([relay]);
+          releaseOne(relay);
         };
         const finish = (result: boolean) => {
           if (done) return;
@@ -111,7 +113,8 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
           let failed = false;
           waiting++;
           const subscription = pool.subscribe([relay], filter, {
-            maxWait: timeoutMs,
+            // Keep the pool's own EOSE timeout past `timer` so a silent reused socket can't fire oneose first.
+            maxWait: timeoutMs + 1000,
             alreadyHaveEvent: (id) => seen.has(id),
             onevent: (event) => {
               if (done) return;
@@ -142,6 +145,7 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
     },
 
     subscribe(relays, filter, onEvent) {
+      if (relays.length === 0) return () => {};
       const unique = [...new Set(relays)];
       let closed = false;
       acquire(unique);
