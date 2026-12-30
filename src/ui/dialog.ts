@@ -11,7 +11,7 @@ import {
 } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { CLOCK_MARGIN_SECONDS, ZapFeed } from "../feed.ts";
-import { receiptRelays } from "../inbox.ts";
+import { ReceiptRoute } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
 import { markStrictAddress, needsStrictAddress, requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
@@ -67,10 +67,7 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #explicitRecipient: string | undefined;
   #recipientPubkey: string | undefined;
   /** Where the receipt of a new Zap is requested. */
-  #receiptRelays: Promise<string[]>;
-  #sendShown = false;
-  #latestInbox: { pubkey: string; relays: string[] } | undefined;
-  #probedInbox: { pubkey: string; key: string; abort: AbortController } | undefined;
+  readonly #receiptRoute: ReceiptRoute;
   readonly #feed: ZapFeed;
   readonly #recipient: Recipient;
   readonly #list: ListView;
@@ -123,7 +120,7 @@ export class ZapDialog implements ZapDialogHandle {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_CACHE_TTL_MS) : undefined;
     this.#cached = cached;
     this.#hasUnreadRelays = this.#relays.some((relay) => !cached?.relays.includes(relay));
-    this.#receiptRelays = Promise.resolve(this.#relays);
+    this.#receiptRoute = new ReceiptRoute(client, this.#relays, signal);
     const amountColors = options.amountColors ?? true;
 
     this.#feed = new ZapFeed(
@@ -212,8 +209,7 @@ export class ZapDialog implements ZapDialogHandle {
           // Relays that the page names are the only ones to use.
           if (configured.length > 0) return;
           const inbox = readRelays(list);
-          this.#latestInbox = { pubkey, relays: inbox };
-          if (this.#sendShown) this.#probeReceiptRelays();
+          this.#receiptRoute.setInbox(pubkey, inbox);
           if (this.#feed.addRelays(inbox)) {
             if (this.#listStarted) this.#list.resume();
             else this.#hasUnreadRelays = true;
@@ -299,8 +295,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.addEventListener("click", () => this.#leave("send"));
     this.#zapButton.addEventListener("click", () => {
       if (this.#recipient.retry()) {
-        this.#probedInbox?.abort.abort();
-        this.#probedInbox = undefined;
+        this.#receiptRoute.reset();
         this.#send.clearError();
       }
       this.#show("send");
@@ -351,26 +346,8 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.hidden = view !== "invoice";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
-    if (view === "send") {
-      this.#sendShown = true;
-      this.#probeReceiptRelays();
-    }
+    if (view === "send") this.#receiptRoute.prepare();
     if (view === "list" && this.#dialog.open) this.#startList();
-  }
-
-  #probeReceiptRelays(): void {
-    if (!this.#latestInbox || this.#abort.signal.aborted) return;
-    const { pubkey, relays } = this.#latestInbox;
-    const key = relays.join("\0");
-    if (this.#probedInbox?.pubkey === pubkey && this.#probedInbox.key === key) return;
-    this.#probedInbox?.abort.abort();
-    const abort = new AbortController();
-    const onClose = () => abort.abort();
-    this.#abort.signal.addEventListener("abort", onClose, { once: true });
-    this.#probedInbox = { pubkey, key, abort };
-    this.#receiptRelays = receiptRelays(sharedStores().client, pubkey, relays, abort.signal).finally(() => {
-      this.#abort.signal.removeEventListener("abort", onClose);
-    });
   }
 
   /** Starts loading past Zaps and listening for new ones once the list is actually shown. */
@@ -421,12 +398,7 @@ export class ZapDialog implements ZapDialogHandle {
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
       const { target, pubkey, provider } = await this.#recipient.settled();
-      let probe = this.#receiptRelays;
-      let relays = await probe;
-      while (probe !== this.#receiptRelays && !abandoned()) {
-        probe = this.#receiptRelays;
-        relays = await probe;
-      }
+      const relays = await this.#receiptRoute.relays();
       if (abandoned()) return;
       const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
         const template = buildZapRequest({

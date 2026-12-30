@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_RELAYS, INBOX_TIMEOUT_MS } from "../../src/config.ts";
-import { receiptRelays } from "../../src/inbox.ts";
+import { ReceiptRoute, receiptRelays } from "../../src/inbox.ts";
 import type { RelayClient } from "../../src/relay.ts";
 
 const RECIPIENT = "a".repeat(64);
@@ -117,4 +117,90 @@ test("takes the usual relays when the parent signal aborts even if collect resol
   }
   abort.abort();
   assert.deepEqual(await result, DEFAULT_RELAYS);
+});
+
+const FALLBACK = ["wss://fallback.test"];
+
+function route() {
+  const { client, asked } = probes();
+  const abort = new AbortController();
+  // As the real client does, an aborted probe says true.
+  const collect: RelayClient["collect"] = (relays, filter, onEvent, options) => {
+    const result = client.collect(relays, filter, onEvent, options);
+    const probe = asked.at(-1)!;
+    probe.signal?.addEventListener("abort", () => probe.answer(true));
+    return result;
+  };
+  return { route: new ReceiptRoute({ ...client, collect }, FALLBACK, abort.signal), asked, abort };
+}
+
+const tried = (asked: ReturnType<typeof probes>["asked"]) => asked.flatMap(({ relays }) => relays);
+
+test("a route falls back as long as there is no relay list", async () => {
+  const { route: r, asked } = route();
+  r.prepare();
+  assert.deepEqual(await r.relays(), FALLBACK);
+  assert.equal(asked.length, 0);
+});
+
+test("a route tries the inbox only once the form is shown", async () => {
+  const { route: r, asked } = route();
+  r.setInbox(RECIPIENT, [A]);
+  r.setInbox(RECIPIENT, [B]);
+  assert.equal(asked.length, 0);
+  r.prepare();
+  assert.deepEqual(tried(asked), [B]);
+  asked[0]!.answer(true);
+  assert.deepEqual(await r.relays(), [B, FIRST_DEFAULT]);
+});
+
+test("a route tries again only for other relays or another recipient", () => {
+  const { route: r, asked } = route();
+  r.prepare();
+  r.setInbox(RECIPIENT, [A]);
+  r.setInbox(RECIPIENT, [A]);
+  r.prepare();
+  assert.equal(asked.length, 1);
+  r.setInbox("b".repeat(64), [A]);
+  r.setInbox("b".repeat(64), [B]);
+  assert.deepEqual(tried(asked), [A, A, B]);
+  assert.deepEqual(asked.map(({ signal }) => signal?.aborted), [true, true, false]);
+});
+
+test("a route waits for the newer list that arrives meanwhile", async () => {
+  const { route: r, asked } = route();
+  r.prepare();
+  r.setInbox(RECIPIENT, [A]);
+  let chosen: string[] | undefined;
+  void r.relays().then((value) => (chosen = value));
+  r.setInbox(RECIPIENT, [B]);
+  await settle();
+  assert.equal(chosen, undefined);
+  asked[1]!.answer(true);
+  await settle();
+  assert.deepEqual(chosen, [B, FIRST_DEFAULT]);
+});
+
+test("a route asks the same relays again after a reset", async () => {
+  const { route: r, asked } = route();
+  r.setInbox(RECIPIENT, [A]);
+  r.prepare();
+  asked[0]!.answer(false);
+  assert.deepEqual(await r.relays(), DEFAULT_RELAYS);
+  r.reset();
+  r.prepare();
+  assert.deepEqual(tried(asked), [A, A]);
+  asked[1]!.answer(true);
+  assert.deepEqual(await r.relays(), [A, FIRST_DEFAULT]);
+});
+
+test("a route ends its probes with the dialog, and tries nothing after that", async () => {
+  const { route: r, asked, abort } = route();
+  r.setInbox(RECIPIENT, [A]);
+  r.prepare();
+  abort.abort();
+  assert.equal(asked[0]!.signal?.aborted, true);
+  r.setInbox(RECIPIENT, [B]);
+  assert.equal(asked.length, 1);
+  await r.relays();
 });
