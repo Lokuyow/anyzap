@@ -1,7 +1,7 @@
 import { PAGE_SIZE, RELAY_TIMEOUT_MS, STRAGGLER_MS } from "./config.ts";
 import type { RelayClient } from "./relay.ts";
 import type { Target } from "./target.ts";
-import type { NostrEvent } from "./types.ts";
+import type { Filter, NostrEvent } from "./types.ts";
 import { parseReceipt, type ZapReceipt } from "./zap.ts";
 
 /** The wallet's clock can be behind the visitor's, or the visitor's can be fast. */
@@ -71,6 +71,8 @@ export class ZapFeed {
   #completeUntil = Infinity;
   #hasStarted = false;
   #stopLive: (() => void) | undefined;
+  /** Set from the call of `listen` on, which can be before there is a subscription. */
+  #isListening = false;
   #recipient: string | undefined;
 
   constructor(
@@ -184,15 +186,17 @@ export class ZapFeed {
       const load = (sources: Source[]) =>
         Promise.all(sources.map((source) => source.loading ?? this.#loadPage(source, target)));
       const answers = await load(behind);
+      // A list that was closed meanwhile says nothing about the relays.
+      if (this.#abort.signal.aborted) return "end";
       const silent = behind.filter((_, index) => !answers[index]);
       if (silent.length > 0 && silent.length === behind.length) {
         // Ask the others, to tell relays that are gone from a visitor who is offline.
         const others = await load(open.filter((source) => !behind.includes(source)));
         const mayComeBack = silent.some(({ hasAnswered }) => hasAnswered);
         const hasOthers = this.#sources.some(({ hasAnswered }) => hasAnswered);
+        if (this.#abort.signal.aborted) return "end";
         if (!others.some(Boolean) && (mayComeBack || !hasOthers)) return "unreachable";
       }
-      if (this.#abort.signal.aborted) return "end";
       // The list goes on without relays that don't answer, as long as others do.
       for (const source of silent) {
         source.isDone = true;
@@ -260,17 +264,30 @@ export class ZapFeed {
     return true;
   }
 
+  #liveFilter(target: Target): Filter {
+    return this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : target.receiptFilter;
+  }
+
+  get isListening(): boolean {
+    return this.#isListening;
+  }
+
   /** Starts listening for new receipts, or starts over on fresh connections. */
   listen({ reconnect = false, since }: { reconnect?: boolean; since?: number } = {}): void {
     if (this.#abort.signal.aborted) return;
+    this.#isListening = true;
     if (!this.#target) {
-      void this.#ready.then(() => this.listen({ reconnect, since })).catch(() => {});
+      void this.#ready
+        .then(() => {
+          if (this.#isListening) this.listen({ reconnect, since });
+        })
+        .catch(() => {});
       return;
     }
     this.#stopLive?.();
     // A phone that went to a wallet app and back can hold connections that look open but are dead.
     if (reconnect && !this.#sources.some(({ loading }) => loading)) this.#client.disconnect(this.#relays);
-    const filter = this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : this.#target.receiptFilter;
+    const filter = this.#liveFilter(this.#target);
     this.#stopLive = this.#client.subscribe(
       this.#relays,
       { ...filter, since: since ?? this.#openedAt - CLOCK_MARGIN_SECONDS },
@@ -284,13 +301,25 @@ export class ZapFeed {
    */
   expectFrom(recipient: string | undefined): void {
     if (recipient === this.#recipient) return;
+    const target = this.#target;
+    const before = target && this.#liveFilter(target);
     this.#recipient = recipient;
+    // For a profile both filters can be the same, and then the running subscription stays.
+    if (this.#stopLive && sameFilter(before!, this.#liveFilter(target!))) return;
     this.listen();
+  }
+
+  /** Ends the live subscription, and whatever was expected with it, until `listen` or `expectFrom`. */
+  stopListening(): void {
+    this.#recipient = undefined;
+    this.#isListening = false;
+    this.#stopLive?.();
+    this.#stopLive = undefined;
   }
 
   close(): void {
     this.#abort.abort();
-    this.#stopLive?.();
+    this.stopListening();
   }
 
   #take(event: NostrEvent): boolean {
@@ -307,4 +336,15 @@ export class ZapFeed {
     this.#seen.add(payment);
     return true;
   }
+}
+
+/** Whether two filters ask for the same, in whatever order. */
+function sameFilter(a: Filter, b: Filter): boolean {
+  const spell = (filter: Filter) =>
+    JSON.stringify(
+      Object.entries(filter)
+        .sort()
+        .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort() : value]),
+    );
+  return spell(a) === spell(b);
 }

@@ -289,3 +289,292 @@ test("saves a profile as it arrives, though another relay keeps the lookup going
   await loading;
   assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
 });
+
+test("saves everyone of a batch, and copes with a storage that refuses to save", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  const refusing = {
+    ...storage,
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  };
+
+  for (const target of [storage, refusing]) {
+    const { client } = fakeClient({ [fast]: { events } });
+    const store = new ProfileStore(client, new PersistentCache(target));
+    const found = await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+    assert.ok(found.every(Boolean));
+    assert.ok(people.every(({ pubkey }, index) => store.get(pubkey)?.name === `name ${index}`));
+  }
+  const reader = new PersistentCache(storage);
+  people.forEach(({ pubkey }, index) => {
+    const entry = reader.getProfile(pubkey);
+    assert.equal(entry?.profile?.value.name, `name ${index}`);
+    assert.equal(entry?.thorough, true);
+  });
+});
+
+test("writes a batch of profiles at once, early and again when a slow relay is done", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const cases: Array<[Record<string, { events: NostrEvent[]; delayMs?: number }>, number]> = [
+    [{ [fast]: { events } }, 1],
+    // What has arrived is saved while the other relay is still waited for.
+    [{ [fast]: { events }, [slow]: { events: [], delayMs: 250 } }, 2],
+  ];
+
+  for (const [relays, expected] of cases) {
+    const data = new Map<string, string>();
+    let writes = 0;
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        writes++;
+        data.set(key, value);
+      },
+      removeItem: (key: string) => void data.delete(key),
+    };
+    const store = new ProfileStore(fakeClient(relays).client, new PersistentCache(storage));
+    await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+    assert.equal(writes, expected);
+
+    const reader = new PersistentCache(storage);
+    people.forEach(({ pubkey }, index) => {
+      const entry = reader.getProfile(pubkey);
+      assert.equal(entry?.profile?.value.name, `name ${index}`);
+      assert.equal(entry?.thorough, true);
+    });
+  }
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Long enough for a batch to have sent its requests. */
+const STARTED_MS = 120;
+
+test("a forced lookup joins one that hasn't asked any relay yet", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "Alice" })] } });
+  const store = new ProfileStore(client);
+  const found = await Promise.all([store.load(alice.pubkey), store.load(alice.pubkey, [], { force: true })]);
+  assert.deepEqual(found, [true, true]);
+  assert.equal(requests.length, PROFILE_RELAYS.length);
+});
+
+test("forced lookups that wait for a running one ask the relays again only once between them", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "Alice" })], delayMs: 300 } });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  // Such as a dialog that is opened, closed and opened again while a relay is slow.
+  const forced = [1, 2, 3].map(() => store.load(alice.pubkey, [], { force: true }));
+  assert.deepEqual(await Promise.all([first, ...forced]), [true, true, true, true]);
+  assert.equal(requests.length, 2 * PROFILE_RELAYS.length);
+});
+
+test("a forced lookup after the requests were sent still finds what was published since", async () => {
+  const alice = person();
+  const events = [profileEvent(alice, { name: "old" }, 1000)];
+  const relays = { [fast]: { events }, [slow]: { events: [], delayMs: 400 } };
+  const store = new ProfileStore(fakeClient(relays).client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  events.push(profileEvent(alice, { name: "new" }, 2000));
+  await store.load(alice.pubkey, [], { force: true });
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+for (const isFast of [true, false]) {
+  const kind = isFast ? "fast" : "thorough";
+  const extra = "wss://extra.example.com";
+
+  test(`a ${kind} lookup that joins before the requests go out adds its relays`, async () => {
+    const alice = person();
+    const { client } = fakeClient({ [extra]: { events: [profileEvent(alice, { name: "Alice" })] } });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [], { fast: isFast });
+    assert.equal(await store.load(alice.pubkey, [extra], { fast: isFast }), true);
+    assert.equal(await first, true);
+    assert.equal(store.get(alice.pubkey)?.name, "Alice");
+  });
+
+  test(`a ${kind} lookup with another relay asks it, though one is already running`, async () => {
+    const alice = person();
+    const { client } = fakeClient({
+      [fast]: { events: [], delayMs: 300 },
+      [extra]: { events: [profileEvent(alice, { name: "Alice" })] },
+    });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [], { fast: isFast });
+    await sleep(STARTED_MS);
+    assert.equal(await store.load(alice.pubkey, [extra], { fast: isFast }), true);
+    assert.equal(await first, false);
+    assert.equal(store.get(alice.pubkey)?.name, "Alice");
+  });
+
+  test(`a ${kind} lookup shares a running one that asks its relays already`, async () => {
+    const alice = person();
+    const { client, requests } = fakeClient({ [extra]: { events: [profileEvent(alice, { name: "Alice" })], delayMs: 300 } });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [extra], { fast: isFast });
+    await sleep(STARTED_MS);
+    // The same relay written another way, and one that is always asked.
+    assert.equal(store.load(alice.pubkey, [`${extra}/`, fast], { fast: isFast }), first);
+    await first;
+    assert.equal(requests.length, PROFILE_RELAYS.length + 1);
+  });
+}
+
+test("a thorough lookup during a fast one asks the write relays all the same", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const relayList = sign(alice, { kind: 10002, tags: [["r", home, "write"]] });
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000), relayList] },
+    [slow]: { events: [], delayMs: 600 },
+    [home]: { events: [profileEvent(alice, { name: "new" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  assert.equal(await store.load(alice.pubkey), true);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+test("a relay list known from before is used though no relay sends it again", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const { client } = fakeClient({ [fast]: { events: [] }, [home]: { events: [profileEvent(alice, { name: "home" })] } });
+  const store = new ProfileStore(client);
+  store.offer(sign(alice, { kind: 10002, tags: [["r", home, "write"]] }));
+  assert.equal(await store.load(alice.pubkey), true);
+  assert.equal(store.get(alice.pubkey)?.name, "home");
+});
+
+test("a thorough lookup during a slow started fast batch runs in parallel", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const relayList = sign(alice, { kind: 10002, tags: [["r", home, "write"]] });
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000), relayList], delayMs: 500 },
+    [slow]: { events: [], delayMs: 500 },
+    [home]: { events: [profileEvent(alice, { name: "new" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  const startedAt = Date.now();
+  assert.equal(await store.load(alice.pubkey), true);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 750, `expected parallel thorough lookup < 750ms, got ${elapsed}ms`);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+test("a burst of forced lookups during a slow started thorough batch runs in parallel as one batch", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "Alice" }, 1000)], delayMs: 500 },
+    [slow]: { events: [], delayMs: 500 },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  const startedAt = Date.now();
+  const forced = [1, 2, 3].map(() => store.load(alice.pubkey, [], { force: true }));
+  assert.deepEqual(await Promise.all([first, ...forced]), [true, true, true, true]);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 800, `expected parallel forced burst < 800ms, got ${elapsed}ms`);
+  assert.equal(requests.length, 2 * PROFILE_RELAYS.length);
+});
+
+test("a known relay list schedules write relays in parallel with slow PROFILE_RELAYS, while fast still skips them once kind 0 is found", async () => {
+  const alice = person();
+  const bob = person();
+  const aliceHome = "wss://alice-home.example.com";
+  const bobHome = "wss://bob-home.example.com";
+  const { client, requests } = fakeClient({
+    [fast]: { events: [profileEvent(bob, { name: "Bob" }, 1000)], delayMs: 600 },
+    [slow]: { events: [], delayMs: 600 },
+    [aliceHome]: { events: [profileEvent(alice, { name: "Alice home" }, 1000)], delayMs: 400 },
+    [bobHome]: { events: [profileEvent(bob, { name: "Bob home" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  store.offer(sign(alice, { kind: 10002, tags: [["r", aliceHome, "write"]] }));
+  const startedAt = Date.now();
+  assert.equal(await store.load(alice.pubkey), true);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 850, `expected early write relay scheduling < 850ms, got ${elapsed}ms`);
+  assert.equal(store.get(alice.pubkey)?.name, "Alice home");
+  assert.equal(requests.filter(({ relay }) => relay === aliceHome).length, 1);
+
+  store.offer(sign(bob, { kind: 10002, tags: [["r", bobHome, "write"]] }));
+  store.offer(profileEvent(bob, { name: "Bob cached" }, 500));
+  assert.equal(await store.load(bob.pubkey, [], { fast: true, force: true }), true);
+  assert.ok(!requests.some(({ relay }) => relay === bobHome));
+});
+
+test("a started fast preferRelays batch does not swallow a lookup needing a relay outside batch.relays", async () => {
+  const alice = person();
+  const own = "wss://own.example.com";
+  const { client, requests } = fakeClient({
+    [own]: { events: [profileEvent(alice, { name: "own" }, 1000)], delayMs: 500 },
+    [fast]: { events: [profileEvent(alice, { name: "pub" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [own], { fast: true, preferRelays: true });
+  await sleep(STARTED_MS);
+  assert.equal(await store.load(alice.pubkey, [fast], { fast: true }), true);
+  assert.ok(requests.some(({ relay }) => relay === fast));
+  assert.equal(store.get(alice.pubkey)?.name, "pub");
+  await first;
+});
+
+test("a slower fast miss does not downgrade a fresh thorough miss", async () => {
+  const alice = person();
+  const own = "wss://own.example.com";
+  const { client, requests } = fakeClient({
+    [own]: { events: [], delayMs: 400 },
+    [fast]: { events: [] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [own], { fast: true, preferRelays: true });
+  await sleep(STARTED_MS);
+  // Thorough misses first while the started fast batch is still running.
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(await first, false);
+  const count = requests.length;
+  // A subsequent thorough lookup must still hit the cached thorough miss.
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(requests.length, count);
+});
+
+test("a lookup that ends after a newer one changes neither the profile nor what is saved", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const alice = person();
+  const cache = new PersistentCache(undefined);
+  const events = [profileEvent(alice, { name: "old" }, 1000)];
+  const slowRelay = { events: [...events], delayMs: 500 };
+  const relays = { [fast]: { events }, [slow]: slowRelay };
+  const store = new ProfileStore(fakeClient(relays).client, cache);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  events.push(profileEvent(alice, { name: "new" }, 2000));
+  slowRelay.delayMs = 0;
+  await store.load(alice.pubkey, [], { force: true });
+  await first;
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  assert.equal(cache.getProfile(alice.pubkey)?.profile?.value.name, "new");
+  assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
+});

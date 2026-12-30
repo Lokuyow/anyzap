@@ -42,6 +42,9 @@ export const STRAGGLER_MS = 2000;
 /** Longest wait for an answer from a Lightning address server. */
 export const LNURL_TIMEOUT_MS = 15000;
 
+/** Longest wait for a domain to confirm the NIP-05 name of a sender. */
+export const NIP05_TIMEOUT_MS = 5000;
+
 /** Longest wait for a relay to say who runs it, when that only has to confirm a named recipient. */
 export const ADMIN_TIMEOUT_MS = 5000;
 
@@ -74,6 +77,9 @@ export const FEED_STALE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** How long cached profiles, relay lists, references and wallet providers are kept. */
 export const PROFILE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** How long a confirmed NIP-05 lookup is kept in memory. */
+export const NIP05_CACHE_TTL_MS = 5 * 60 * 1000;
 
 /** The comment travels in a URL, and some servers refuse long ones. */
 export const MAX_COMMENT_LENGTH = 300;

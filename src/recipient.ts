@@ -218,15 +218,32 @@ export class Recipient {
 
     // Many posts are only on the relays that their author writes to. An nevent can name a wrong
     // author, but then those relays just don't have the event.
+    const asked = new Set(relays);
+    const askWriteRelays = async (list: NostrEvent) => {
+      const rest = writeRelays(list).filter((relay) => !asked.has(relay));
+      for (const relay of rest) asked.add(relay);
+      await this.#collectEvent(rest, filter);
+    };
+    // A post never changes, so a list that is known already will do if its relays have it. An
+    // article can have a newer version on relays that only a newer list names.
+    const known = eventId ? this.#params.profiles.relayList(pubkey) : undefined;
+    if (known) await askWriteRelays(known);
+    if (this.event || this.#signal.aborted) return this.event;
+
     const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...profileRelays], {
       timeoutMs: ADDRESS_TIMEOUT_MS,
       signal: this.#signal,
     });
-    await this.#collectEvent(list ? writeRelays(list).filter((relay) => !relays.includes(relay)) : [], filter);
+    if (list) {
+      this.#params.profiles.offer(list);
+      await askWriteRelays(list);
+    }
     return this.event;
   }
 
   async #collectEvent(relays: string[], filter: Filter): Promise<void> {
+    // A signal that has aborted already says nothing more to the listener below.
+    if (this.#signal.aborted) return;
     const enough = new AbortController();
     const stop = () => enough.abort();
     this.#signal.addEventListener("abort", stop);

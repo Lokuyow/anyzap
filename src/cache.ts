@@ -1,4 +1,4 @@
-import { PAGE_SIZE, ROW_ZAPS } from "./config.ts";
+import { FEED_STALE_TTL_MS, PAGE_SIZE, ROW_ZAPS } from "./config.ts";
 import type { ZapProvider } from "./lnurl.ts";
 import type { Profile } from "./profiles.ts";
 import type { Filter } from "./types.ts";
@@ -86,8 +86,14 @@ export class PersistentCache {
   }
 
   setProfile(pubkey: string, entry: CachedProfileEntry): void {
+    this.setProfiles([[pubkey, entry]]);
+  }
+
+  /** Saves several profiles with a single write, because each write serializes all of them. */
+  setProfiles(entries: ReadonlyArray<readonly [string, CachedProfileEntry]>): void {
+    if (entries.length === 0) return;
     const map = this.#profileMap();
-    map.set(pubkey, entry);
+    for (const [pubkey, entry] of entries) map.set(pubkey, entry);
     this.#save("profiles", map);
   }
 
@@ -113,12 +119,14 @@ export class PersistentCache {
     const map = this.#feedMap();
     const entry = map.get(key);
     if (!entry) return undefined;
-    if (Date.now() - entry.cachedAt >= maxAgeMs) {
+    const age = Date.now() - entry.cachedAt;
+    if (age < maxAgeMs) return entry;
+    // Too old for this caller, but the list in the page can still show it while newer ones load.
+    if (age >= FEED_STALE_TTL_MS) {
       map.delete(key);
       this.#save("feeds", map);
-      return undefined;
     }
-    return entry;
+    return undefined;
   }
 
   setFeed(key: string, feed: Omit<CachedFeed, "cachedAt">, cachedAt = Date.now()): void {
@@ -157,6 +165,7 @@ export class PersistentCache {
     if (existing.receipts.some((item) => item.id === receipt.id || `${item.signer} ${item.invoice}` === payment)) {
       return;
     }
+    if (wouldBeCutOff(existing, receipt)) return;
     this.setFeed(
       key,
       {
@@ -267,6 +276,16 @@ export function feedKey(filter: Filter, ownRelays: string[], explicitRecipient?:
   }
   const relays = [...new Set(ownRelays)].sort().join(",");
   return `${JSON.stringify(normalized)}|${relays}|${explicitRecipient ?? ""}`;
+}
+
+/**
+ * Whether adding the receipt would leave the feed as it is, since `setFeed` would cut it off again.
+ * A feed that is done, or that has been read further than its oldest receipt, changes all the same.
+ */
+function wouldBeCutOff({ receipts, isDone, until }: CachedFeed, receipt: ZapReceipt): boolean {
+  if (isDone || receipts.length !== PAGE_SIZE) return false;
+  const oldest = receipts[PAGE_SIZE - 1]!.createdAt;
+  return receipt.createdAt <= oldest && (until === undefined || until >= oldest);
 }
 
 function trimTo<T extends Entry>(map: Map<string, T>, maxSize: number): void {

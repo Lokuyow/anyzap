@@ -1,5 +1,5 @@
 import { verifyEvent } from "nostr-tools/pure";
-import type { PersistentCache } from "./cache.ts";
+import type { CachedProfileEntry, PersistentCache } from "./cache.ts";
 import { PROFILE_CACHE_TTL_MS, PROFILE_RELAYS, PROFILE_SETTLE_MS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
 import { shortenEnd } from "./text.ts";
@@ -107,10 +107,10 @@ interface Batch {
   settled: Promise<Set<string>>;
 }
 
+/** The latest lookup of one person that hasn't ended yet. An earlier one can still be running. */
 interface InFlight {
   promise: Promise<boolean>;
   batch: Batch;
-  thorough: boolean;
 }
 
 /** Calls every listener of a key, and tells when nobody listens any more. */
@@ -173,11 +173,16 @@ export class ProfileStore {
 
   /** Does the same for the relay list, which `load` looks up along with the profile. */
   watchRelayList(pubkey: string, listener: Listener<NostrEvent>): () => void {
-    this.#hydrate(pubkey);
     const unwatch = this.#listListeners.add(pubkey, listener);
-    const known = this.#lists.get(pubkey);
+    const known = this.relayList(pubkey);
     if (known) listener(known);
     return unwatch;
+  }
+
+  /** The newest relay list (kind 10002) known for this person, from memory or cache. */
+  relayList(pubkey: string): NostrEvent | undefined {
+    this.#hydrate(pubkey);
+    return this.#lists.get(pubkey);
   }
 
   /**
@@ -191,29 +196,56 @@ export class ProfileStore {
     const { force = false, fast = false, preferRelays = false } = options;
     this.#hydrate(pubkey);
 
-    const loading = this.#loading.get(pubkey);
-    if (loading) {
-      if (!force && (fast || loading.thorough)) return loading.promise;
-      if (!force && !loading.batch.started) {
-        loading.batch.thorough.add(pubkey);
-        loading.thorough = true;
-        for (const relay of relays) loading.batch.relays.add(relay);
-        return loading.promise;
-      }
-      return loading.promise.catch(() => false).then(() => this.load(pubkey, relays, options));
+    const running = this.#loading.get(pubkey);
+    if (running) {
+      const shared = this.#join(running, pubkey, relays, force, fast);
+      if (shared) return shared;
+      // Otherwise it is looked up once more, next to the running lookup rather than after it.
+    } else if (!force) {
+      const known = this.#recentAnswer(pubkey, fast);
+      if (known !== undefined) return Promise.resolve(known);
     }
+    return this.#enqueue(pubkey, relays, fast, preferRelays);
+  }
 
-    if (!force) {
-      const hasData = this.#newest.has(pubkey) || this.#lists.has(pubkey);
-      const ttl = this.#cache && hasData ? PROFILE_CACHE_TTL_MS : FRESH_MS;
-      const checkedAt = fast
-        ? Math.max(this.#loadedAt.get(pubkey) ?? -Infinity, this.#thoroughLoadedAt.get(pubkey) ?? -Infinity)
-        : (this.#thoroughLoadedAt.get(pubkey) ?? -Infinity);
-      if (Date.now() - checkedAt < ttl) return Promise.resolve(true);
-      const missed = this.#missed.get(pubkey);
-      if (missed && (fast || missed.thorough) && Date.now() - missed.at < FRESH_MS) return Promise.resolve(false);
+  /** The promise of a running lookup, if that one answers this call too. */
+  #join(
+    { promise, batch }: InFlight,
+    pubkey: string,
+    relays: string[],
+    force: boolean,
+    fast: boolean,
+  ): Promise<boolean> | undefined {
+    // No relay has been asked yet, so this is as new as a lookup of its own, even a forced one.
+    if (!batch.started) {
+      if (!fast) batch.thorough.add(pubkey);
+      for (const relay of relays) batch.relays.add(relay);
+      return promise;
     }
+    const thorough = batch.thorough.has(pubkey);
+    // Answers that are in already can be older than what a forced lookup is after.
+    if (force || (!fast && !thorough)) return undefined;
+    // A fast lookup with preferred relays asks PROFILE_RELAYS only if those don't have the profile.
+    const usual = batch.preferRelays && !thorough ? [] : PROFILE_RELAYS;
+    const asked = new Set(cleanRelays([...usual, ...batch.relays]));
+    return cleanRelays(relays).every((relay) => asked.has(relay)) ? promise : undefined;
+  }
 
+  /** Whether the profile was found, if that was asked so recently that it isn't asked again. */
+  #recentAnswer(pubkey: string, fast: boolean): boolean | undefined {
+    const hasData = this.#newest.has(pubkey) || this.#lists.has(pubkey);
+    const ttl = this.#cache && hasData ? PROFILE_CACHE_TTL_MS : FRESH_MS;
+    const checkedAt = fast
+      ? Math.max(this.#loadedAt.get(pubkey) ?? -Infinity, this.#thoroughLoadedAt.get(pubkey) ?? -Infinity)
+      : (this.#thoroughLoadedAt.get(pubkey) ?? -Infinity);
+    if (Date.now() - checkedAt < ttl) return true;
+    const missed = this.#missed.get(pubkey);
+    if (missed && (fast || missed.thorough) && Date.now() - missed.at < FRESH_MS) return false;
+    return undefined;
+  }
+
+  /** Adds the person to the next batch of lookups. */
+  #enqueue(pubkey: string, relays: string[], fast: boolean, preferRelays: boolean): Promise<boolean> {
     const usePreferred = preferRelays && relays.length > 0;
     const preferKey = usePreferred ? cleanRelays(relays).sort().join(",") : "";
     const batch = this.#getBatch(preferKey, usePreferred);
@@ -226,18 +258,26 @@ export class ProfileStore {
         if (this.#loading.get(pubkey)?.batch === batch) this.#loading.delete(pubkey);
       })
       .then((found) => {
-        const now = Date.now();
         const thorough = batch.thorough.has(pubkey);
         if (!found.has(pubkey)) {
-          this.#missed.set(pubkey, { at: now, thorough });
+          this.#recordMiss(pubkey, thorough);
           return false;
         }
+        const now = Date.now();
         this.#loadedAt.set(pubkey, now);
         if (thorough) this.#thoroughLoadedAt.set(pubkey, now);
         return true;
       });
-    this.#loading.set(pubkey, { promise: settled, batch, thorough: batch.thorough.has(pubkey) });
+    this.#loading.set(pubkey, { promise: settled, batch });
     return settled;
+  }
+
+  #recordMiss(pubkey: string, thorough: boolean): void {
+    const at = Date.now();
+    const previous = this.#missed.get(pubkey);
+    // A fast lookup that ends late must not replace what a thorough one has just found out.
+    if (!thorough && previous?.thorough && at - previous.at < FRESH_MS) return;
+    this.#missed.set(pubkey, { at, thorough });
   }
 
   #hydrate(pubkey: string): void {
@@ -352,12 +392,14 @@ export class ProfileStore {
       relays = cleanRelays(PROFILE_RELAYS.filter((relay) => !preferred.includes(relay)));
     }
 
+    // A fast lookup is done with the people whose profile is known.
+    const needsWriteRelays = (author: string) => thoroughAuthors.has(author) || !this.#newest.has(author);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const askWriteRelays = () => {
       timer = undefined;
       const authorsByRelay = new Map<string, string[]>();
       for (const author of targetAuthors) {
-        if (!thoroughAuthors.has(author) && this.#newest.has(author)) continue;
+        if (!needsWriteRelays(author)) continue;
         const list = this.#lists.get(author);
         for (const relay of list ? writeRelays(list) : []) {
           if (relays.includes(relay) || asked.has(`${relay} ${author}`)) continue;
@@ -378,14 +420,15 @@ export class ProfileStore {
       }
     };
 
+    // Don't wait for the slowest relay before asking the write relays.
+    const askWriteRelaysSoon = () => (timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS));
+    // Some people's lists are known from before.
+    if (targetAuthors.some((author) => this.#lists.has(author) && needsWriteRelays(author))) askWriteRelaysSoon();
+
     const hasThorough = targetAuthors.some((author) => thoroughAuthors.has(author));
     await this.#collectWithSettle(relays, targetAuthors, !hasThorough, (event) => {
       take(event);
-      // Don't wait for the slowest relay before asking the write relays.
-      if (event.kind === 10002) {
-        const needsWrite = thoroughAuthors.has(event.pubkey) || !this.#newest.has(event.pubkey);
-        if (needsWrite) timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
-      }
+      if (event.kind === 10002 && needsWriteRelays(event.pubkey)) askWriteRelaysSoon();
     });
 
     clearTimeout(timer);
@@ -425,18 +468,23 @@ export class ProfileStore {
   #persist(authors: string[], thoroughAuthors: Set<string>): void {
     if (!this.#cache) return;
     const now = Date.now();
+    const entries: Array<[string, CachedProfileEntry]> = [];
     for (const author of authors) {
       const profile = this.#newest.get(author);
       const list = this.#lists.get(author);
       if (!profile && !list) continue;
       const freshPrevThorough = now - (this.#thoroughLoadedAt.get(author) ?? -Infinity) < PROFILE_CACHE_TTL_MS;
-      this.#cache.setProfile(author, {
-        ...(profile ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } } : {}),
-        ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
-        thorough: thoroughAuthors.has(author) || freshPrevThorough,
-        cachedAt: now,
-      });
+      entries.push([
+        author,
+        {
+          ...(profile ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } } : {}),
+          ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
+          thorough: thoroughAuthors.has(author) || freshPrevThorough,
+          cachedAt: now,
+        },
+      ]);
     }
+    this.#cache.setProfiles(entries);
   }
 
   /** The id of the event that `get` returns the profile from. */

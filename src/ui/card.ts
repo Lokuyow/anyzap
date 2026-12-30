@@ -1,7 +1,7 @@
-import { queryProfile } from "nostr-tools/nip05";
 import { nprofileEncode, npubEncode } from "nostr-tools/nip19";
 import { amountClasses } from "../config.ts";
 import { formatAge, formatSats, h, unitOf } from "../dom.ts";
+import { verifyNip05 } from "../nip05.ts";
 import type { ProfileStore } from "../profiles.ts";
 import { referenceUrl, type Reference, type ReferenceLoader } from "../references.ts";
 import { shorten } from "../target.ts";
@@ -117,16 +117,23 @@ export class ZapCard {
       if (!value) id.textContent = shorten(npubEncode(sender));
     };
 
-    let currentNip05: string | undefined;
+    // The NIP-05 name that is verified or being looked up, and how it is shown once verified.
+    let checked: string | undefined;
+    let verified: string | undefined;
     const unwatch = profiles.watch(sender, (profile) => {
+      const { nip05 } = profile;
+      if (nip05 !== checked) verified = undefined;
       id.textContent = "";
       showName(profile.name);
+      if (verified) id.textContent = verified;
       setAvatar(picture, profile.picture);
-      const { nip05 } = profile;
-      currentNip05 = nip05;
-      if (!checkNames) return;
-      void verifyNip05(nip05, sender).then((verified) => {
-        if (verified && nip05 === currentNip05) id.textContent = verified;
+      // A newer profile with the same name changes nothing. One that failed is tried again.
+      if (!checkNames || nip05 === checked) return;
+      checked = nip05;
+      void verifyNip05(nip05, sender).then((result) => {
+        if (signal.aborted || nip05 !== checked) return;
+        if (!result) checked = undefined;
+        else id.textContent = verified = result;
       });
     });
     signal.addEventListener("abort", unwatch);
@@ -140,10 +147,4 @@ const profileUrl = (pubkey: string) => `https://njump.me/${nprofileEncode({ pubk
 
 function externalLink(href: string, child: Node): HTMLAnchorElement {
   return h("a", { href, target: "_blank", rel: "noopener noreferrer" }, child);
-}
-
-async function verifyNip05(nip05: string | undefined, pubkey: string): Promise<string | undefined> {
-  if (!nip05) return undefined;
-  const profile = await queryProfile(nip05).catch(() => null);
-  return profile?.pubkey === pubkey ? nip05.replace(/^_@/, "@") : undefined;
 }

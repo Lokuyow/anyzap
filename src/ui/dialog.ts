@@ -11,7 +11,7 @@ import {
 } from "../config.ts";
 import { h, setButtonColor } from "../dom.ts";
 import { CLOCK_MARGIN_SECONDS, ZapFeed } from "../feed.ts";
-import { receiptRelays } from "../inbox.ts";
+import { ReceiptRoute } from "../inbox.ts";
 import { sharedLogin } from "../login.ts";
 import { markStrictAddress, needsStrictAddress, requestInvoice, ZapError } from "../lnurl.ts";
 import type { ZapDialogHandle, ZapDialogOptions, ZapDialogView } from "../options.ts";
@@ -67,7 +67,7 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #explicitRecipient: string | undefined;
   #recipientPubkey: string | undefined;
   /** Where the receipt of a new Zap is requested. */
-  #receiptRelays: Promise<string[]>;
+  readonly #receiptRoute: ReceiptRoute;
   readonly #feed: ZapFeed;
   readonly #recipient: Recipient;
   readonly #list: ListView;
@@ -90,7 +90,6 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #cached: CachedFeed | undefined;
   /** Some relays have more than what is cached. */
   #hasUnreadRelays: boolean;
-  #isListening = false;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const recipient = (this.#explicitRecipient = options.to ? parseNpub(options.to) : undefined);
@@ -120,7 +119,7 @@ export class ZapDialog implements ZapDialogHandle {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_CACHE_TTL_MS) : undefined;
     this.#cached = cached;
     this.#hasUnreadRelays = this.#relays.some((relay) => !cached?.relays.includes(relay));
-    this.#receiptRelays = Promise.resolve(this.#relays);
+    this.#receiptRoute = new ReceiptRoute(client, this.#relays, signal);
     const amountColors = options.amountColors ?? true;
 
     this.#feed = new ZapFeed(
@@ -209,7 +208,7 @@ export class ZapDialog implements ZapDialogHandle {
           // Relays that the page names are the only ones to use.
           if (configured.length > 0) return;
           const inbox = readRelays(list);
-          this.#receiptRelays = receiptRelays(client, pubkey, inbox, signal);
+          this.#receiptRoute.setInbox(pubkey, inbox);
           if (this.#feed.addRelays(inbox)) {
             if (this.#listStarted) this.#list.resume();
             else this.#hasUnreadRelays = true;
@@ -294,7 +293,10 @@ export class ZapDialog implements ZapDialogHandle {
     closeButton.addEventListener("click", () => this.close());
     this.#back.addEventListener("click", () => this.#leave("send"));
     this.#zapButton.addEventListener("click", () => {
-      if (this.#recipient.retry()) this.#send.clearError();
+      if (this.#recipient.retry()) {
+        this.#receiptRoute.reset();
+        this.#send.clearError();
+      }
       this.#show("send");
       this.#focus();
     });
@@ -317,7 +319,7 @@ export class ZapDialog implements ZapDialogHandle {
       () => {
         if (document.visibilityState === "hidden") leftAt = Date.now();
         // A quick look at another tab doesn't cut connections, so don't disturb what is loading.
-        else if (this.#isListening) this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
+        else if (this.#feed.isListening) this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
       },
       { signal },
     );
@@ -326,6 +328,8 @@ export class ZapDialog implements ZapDialogHandle {
 
   /** Goes to another view, and gives up what was on its way. */
   #leave(view: View): void {
+    // Going back gives up the invoice, so its receipt isn't waited for either.
+    if (!this.#views.invoice.hidden) this.#expect(undefined);
     this.#attempt++;
     this.#signing?.abort();
     this.#loggingIn?.abort();
@@ -343,6 +347,7 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.hidden = view !== "invoice";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
+    if (view === "send") this.#receiptRoute.prepare();
     if (view === "list" && this.#dialog.open) this.#startList();
   }
 
@@ -354,8 +359,7 @@ export class ZapDialog implements ZapDialogHandle {
     for (const receipt of cached?.receipts ?? []) this.#list.add(receipt);
     const isRead = cached && !this.#hasUnreadRelays && (cached.isDone || cached.receipts.length > 0);
     this.#list.start(isRead ? { seeded: true, isDone: cached.isDone } : undefined);
-    if (!this.#isListening) {
-      this.#isListening = true;
+    if (!this.#feed.isListening) {
       this.#feed.listen(cached ? { since: Math.floor(cached.cachedAt / 1000) - CLOCK_MARGIN_SECONDS } : undefined);
     }
   }
@@ -377,8 +381,9 @@ export class ZapDialog implements ZapDialogHandle {
   #expect(pending: typeof this.#pending): void {
     this.#pending = pending;
     clearInterval(this.#refreshTimer);
-    if (pending) this.#isListening = true;
-    this.#feed.expectFrom(pending?.recipient);
+    // Before the list is shown, the receipt of the invoice is all there is to listen for.
+    if (pending || this.#listStarted) this.#feed.expectFrom(pending?.recipient);
+    else this.#feed.stopListening();
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
   }
 
@@ -394,7 +399,7 @@ export class ZapDialog implements ZapDialogHandle {
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
       const { target, pubkey, provider } = await this.#recipient.settled();
-      const relays = await this.#receiptRelays;
+      const relays = await this.#receiptRoute.relays();
       if (abandoned()) return;
       const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
         const template = buildZapRequest({
@@ -456,8 +461,15 @@ export class ZapDialog implements ZapDialogHandle {
     const pending = this.#pending;
     if (!pending || receipt.invoice !== pending.bolt11 || receipt.signer !== pending.providerKey) return;
     this.#expect(undefined);
-    this.#show("list");
-    this.#send.reset();
+    // After the browser wallet has paid, the person may be writing the next Zap by now.
+    if (!this.#views.send.hidden) {
+      this.#announce(this.#text.arrived);
+      return;
+    }
+    if (!this.#views.invoice.hidden) {
+      this.#show("list");
+      this.#send.reset();
+    }
     this.#announce(this.#text.arrived);
     this.#list.highlight(receipt);
     this.#focus();

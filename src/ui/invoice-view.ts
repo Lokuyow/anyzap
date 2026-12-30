@@ -32,6 +32,14 @@ export class InvoiceView {
   readonly #amountColors: boolean;
   readonly #onPaid: () => void;
   #invoice: Invoice | undefined;
+  /** The invoice that the browser wallet is being asked to pay. */
+  #asking: Invoice | undefined;
+  /** How many payments the browser wallet has been given and hasn't answered yet. */
+  #paying = 0;
+  /** Runs while the button of the browser wallet has only just appeared. */
+  #lateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs while the copy button says how copying went. */
+  #copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly element = h(
     "div",
@@ -69,7 +77,9 @@ export class InvoiceView {
   }
 
   show(invoice: Invoice): void {
+    this.#stopTimers();
     this.#invoice = invoice;
+    this.#updatePayable();
     const sats = invoice.msats / 1000;
     this.#amount.textContent = formatNumber(sats);
     this.#unit.textContent = ` ${unitOf(sats)}`;
@@ -88,14 +98,33 @@ export class InvoiceView {
   refresh(): void {
     if (!this.#invoice || !this.#walletRow.hidden || !this.#browserWallet.hidden || !window.webln) return;
     // Its button pushes the one below away, so a click that was meant for that one must not pay.
-    this.#browserWallet.disabled = true;
-    setTimeout(() => (this.#browserWallet.disabled = false), LATE_BUTTON_MS);
+    this.#lateTimer = setTimeout(() => {
+      this.#lateTimer = undefined;
+      this.#updatePayable();
+    }, LATE_BUTTON_MS);
+    this.#updatePayable();
     this.#updateButtons();
   }
 
   /** Forgets the invoice, so that a browser wallet that is still starting up doesn't pay it. */
   clear(): void {
+    this.#stopTimers();
     this.#invoice = undefined;
+  }
+
+  #stopTimers(): void {
+    clearTimeout(this.#lateTimer);
+    clearTimeout(this.#copyTimer);
+    this.#lateTimer = undefined;
+  }
+
+  /**
+   * One request at a time: a second one for the same invoice would fail, or pay it twice. An earlier
+   * invoice counts only once the wallet has its payment, because until then it is never paid.
+   */
+  #updatePayable(): void {
+    const isAsked = this.#asking !== undefined && this.#asking === this.#invoice;
+    this.#browserWallet.disabled = isAsked || this.#paying > 0 || this.#lateTimer !== undefined;
   }
 
   /**
@@ -119,14 +148,19 @@ export class InvoiceView {
   }
 
   async #copy(): Promise<void> {
-    if (!this.#invoice) return;
+    const invoice = this.#invoice;
+    if (!invoice) return;
+    let result: string;
     try {
-      await navigator.clipboard.writeText(this.#invoice.bolt11);
-      this.#copyButton.textContent = this.#text.copied;
+      await navigator.clipboard.writeText(invoice.bolt11);
+      result = this.#text.copied;
     } catch {
-      this.#copyButton.textContent = this.#text.copyFailed;
+      result = this.#text.copyFailed;
     }
-    setTimeout(() => (this.#copyButton.textContent = this.#text.copy), 2000);
+    if (invoice !== this.#invoice) return;
+    this.#copyButton.textContent = result;
+    clearTimeout(this.#copyTimer);
+    this.#copyTimer = setTimeout(() => (this.#copyButton.textContent = this.#text.copy), 2000);
   }
 
   /**
@@ -137,20 +171,26 @@ export class InvoiceView {
     const { webln } = window;
     const invoice = this.#invoice;
     if (!webln || !invoice) return;
-    // One request at a time: a second one for the same invoice would fail, or pay it twice.
-    this.#browserWallet.disabled = true;
+    this.#asking = invoice;
+    this.#updatePayable();
     this.#status.textContent = this.#text.waiting;
     try {
       await webln.enable();
       if (invoice !== this.#invoice) return;
-      await webln.sendPayment(invoice.bolt11);
+      this.#paying++;
+      try {
+        await webln.sendPayment(invoice.bolt11);
+      } finally {
+        this.#paying--;
+      }
       if (invoice === this.#invoice) this.#onPaid();
     } catch {
       if (invoice === this.#invoice) {
         this.#status.textContent = this.#text.browserWalletFailed;
       }
     } finally {
-      this.#browserWallet.disabled = false;
+      if (this.#asking === invoice) this.#asking = undefined;
+      this.#updatePayable();
     }
   }
 }

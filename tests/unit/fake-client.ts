@@ -21,11 +21,11 @@ export function fakeClient(relays: Record<string, FakeRelay>) {
             if (!relay) return resolve(false);
             const onAbort = () => {
               clearTimeout(timer);
-              resolve(true);
+              resolve(false);
             };
             const timer = setTimeout(() => {
               options?.signal?.removeEventListener("abort", onAbort);
-              if (options?.signal?.aborted) return resolve(true);
+              if (options?.signal?.aborted) return resolve(false);
               relay.events
                 .filter((event) => matchFilter(filter as ToolsFilter, event))
                 .sort((a, b) => b.created_at - a.created_at)
