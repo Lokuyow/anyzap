@@ -326,6 +326,8 @@ export class ZapDialog implements ZapDialogHandle {
 
   /** Goes to another view, and gives up what was on its way. */
   #leave(view: View): void {
+    // Going back gives up the invoice, so its receipt isn't waited for either.
+    if (!this.#views.invoice.hidden) this.#expect(undefined);
     this.#attempt++;
     this.#signing?.abort();
     this.#loggingIn?.abort();
@@ -456,8 +458,15 @@ export class ZapDialog implements ZapDialogHandle {
     const pending = this.#pending;
     if (!pending || receipt.invoice !== pending.bolt11 || receipt.signer !== pending.providerKey) return;
     this.#expect(undefined);
-    this.#show("list");
-    this.#send.reset();
+    // After the browser wallet has paid, the person may be writing the next Zap by now.
+    if (!this.#views.send.hidden) {
+      this.#announce(this.#text.arrived);
+      return;
+    }
+    if (!this.#views.invoice.hidden) {
+      this.#show("list");
+      this.#send.reset();
+    }
     this.#announce(this.#text.arrived);
     this.#list.highlight(receipt);
     this.#focus();
