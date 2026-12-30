@@ -202,6 +202,28 @@ test("the row stays one line, however many Zaps there are, and opens the list", 
   await page.locator(".dialog-list .card").nth(14).waitFor();
 });
 
+test("the row leaves no room unused when more Zaps wait, and doesn't stretch a few", async () => {
+  const measure = async (count: number, width: number) => {
+    const page = await world(zaps(count)).page(browser, `<div style="width: ${width}px">${element('show="row"')}</div>`);
+    await page.locator(".chip").nth(count - 1).waitFor({ state: "attached" });
+    const sizes = await page.locator(".supporters").evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const chips = [...row.querySelectorAll(".chip")].map((chip) => chip.getBoundingClientRect());
+      const shown = chips.filter(({ top }) => top < box.bottom);
+      return { unused: box.right - shown.at(-1)!.right, shown: shown.length, width: shown[0]!.width };
+    });
+    await page.context().close();
+    return sizes;
+  };
+  const few = await measure(2, 600);
+  assert.equal(few.shown, 2);
+  assert.ok(few.width < 90, JSON.stringify(few));
+  for (const width of [240, 345, 400]) {
+    const many = await measure(10, width);
+    assert.ok(many.shown < 10 && Math.abs(many.unused) < 1, `${width}px: ${JSON.stringify(many)}`);
+  }
+});
+
 test("in a narrow place, keeps the name next to the picture and puts the amount below them", async () => {
   const sizes = [2_100_000_000, 10_000, 1000, 21];
   const events = sizes.map((sats, index) => zap(sats, { created_at: now() - 1000 - index * 60, comment: "Thanks a lot" }));

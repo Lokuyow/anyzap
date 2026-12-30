@@ -1399,7 +1399,10 @@ select {
   }
 }
 
-/* What doesn't fit wraps to a second line, which is cut off. So the row never pushes the page down. */
+/*
+ * What doesn't fit wraps to a second line, which is cut off. So the row never pushes the page down.
+ * Those in the first line then share the room that is left. If all fit, none is left to share.
+ */
 .supporters {
   display: flex;
   flex-wrap: wrap;
@@ -1414,7 +1417,9 @@ select {
 
 .chip {
   display: inline-flex;
+  flex-grow: 1;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 34px;
   padding: 0 9px 0 5px;
