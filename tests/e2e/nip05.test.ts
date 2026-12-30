@@ -125,3 +125,25 @@ test("asks no domain for the names in a card in the page", async () => {
   assert.deepEqual(asked, []);
   await page.context().close();
 });
+
+test("asks the domain once across multiple cards from the same sender and after reopening the dialog", async () => {
+  const events = Array.from({ length: 4 }, (_, i) =>
+    receipt({ wallet, sender: bob, recipient: bob.pubkey, msats: 21_000 + i * 1000, created_at: now() - 100 - i * 10 }),
+  );
+  const w = new World(wallet, {
+    [ONE]: { events },
+    [PROFILES]: { events: [profileEvent(bob, { lud16: "bob@good.wallet.test", name: "Bob", nip05: "bob@domain.test" }, 1000)] },
+  });
+  w.documents[json("bob")] = { names: { bob: bob.pubkey } };
+  const { page, asked } = await open(w);
+  await id(page).nth(3).getByText("bob@domain.test", { exact: true }).waitFor();
+  assert.deepEqual(asked, [json("bob")]);
+
+  await page.keyboard.press("Escape");
+  await page.locator(".dialog-list").waitFor({ state: "hidden" });
+  await page.click("#open");
+  await id(page).nth(3).getByText("bob@domain.test", { exact: true }).waitFor();
+  await page.waitForTimeout(200);
+  assert.deepEqual(asked, [json("bob")]);
+  await page.context().close();
+});
