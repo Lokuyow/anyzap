@@ -20,3 +20,7 @@ export interface ReceivedView {
   readonly limit: number;
   update(received: Received): void;
 }
+
+/** Whether these are the receipts with these ids, in this order. Then a view has nothing to redraw. */
+export const areShown = (receipts: ZapReceipt[], ids: string[]): boolean =>
+  receipts.length === ids.length && receipts.every(({ id }, index) => id === ids[index]);

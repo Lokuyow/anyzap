@@ -138,8 +138,8 @@ class Widget {
   #hasCachedView = false;
   #pendingDoneState: "more" | "end" | undefined;
   readonly #receipts: ZapReceipt[] = [];
+  /** The event ids and payments of those, to take each only once. */
   readonly #seen = new Set<string>();
-  #renderQueued = false;
   /** Undefined until it is known, and null if it can't be found out. */
   #payee: Payee | null | undefined;
   #onPayee: () => void = () => {};
@@ -419,6 +419,7 @@ class Widget {
     this.#render();
   }
 
+  /** Whether this is a new receipt. A cached one and a new one can be for the same payment. */
   #markSeen(receipt: ZapReceipt): boolean {
     const payment = `${receipt.signer} ${receipt.invoice}`;
     if (this.#seen.has(receipt.id) || this.#seen.has(payment)) return false;
@@ -428,25 +429,12 @@ class Widget {
   }
 
   #add(receipt: ZapReceipt): void {
-    // A cached receipt and a new one can be for the same payment.
     if (this.#abort.signal.aborted || !this.#markSeen(receipt)) return;
-    const last = this.#receipts.at(-1);
-    if (!last || last.createdAt >= receipt.createdAt) {
-      this.#receipts.push(receipt);
-    } else {
-      const index = this.#receipts.findIndex((item) => item.createdAt < receipt.createdAt);
-      this.#receipts.splice(index, 0, receipt);
-    }
+    // Newest first, and after those of the same second.
+    const older = this.#receipts.findIndex(({ createdAt }) => createdAt < receipt.createdAt);
+    this.#receipts.splice(older < 0 ? this.#receipts.length : older, 0, receipt);
     if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
-    this.#scheduleRender();
-  }
-
-  #scheduleRender(): void {
-    if (this.#renderQueued || this.#abort.signal.aborted) return;
-    this.#renderQueued = true;
-    queueMicrotask(() => {
-      if (this.#renderQueued && !this.#abort.signal.aborted) this.#render();
-    });
+    this.#render();
   }
 
   /**
@@ -459,7 +447,6 @@ class Widget {
   }
 
   #render(): void {
-    this.#renderQueued = false;
     const verified = this.#verified;
     if (!this.#hasSettled) {
       // Show the first ones together, so that the page moves once and not with every relay.

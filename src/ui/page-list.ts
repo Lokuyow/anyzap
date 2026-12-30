@@ -3,7 +3,7 @@ import { h } from "../dom.ts";
 import type { ZapReceipt } from "../zap.ts";
 import { ZapCard, type CardContext } from "./card.ts";
 import { chevronDown } from "./icons.ts";
-import type { Received, ReceivedView } from "./received.ts";
+import { areShown, type Received, type ReceivedView } from "./received.ts";
 import { emptyLines, waitingBolt } from "./waiting-bolt.ts";
 
 interface PageListOptions {
@@ -60,9 +60,7 @@ export class PageList implements ReceivedView {
     const { text } = this.#options.card;
     const { verified, hasUnverified, state, failure } = received;
     const shown = verified.slice(0, this.#limit);
-    const sameShown =
-      shown.length === this.#shownIds.length && shown.every((receipt, index) => receipt.id === this.#shownIds[index]);
-    if (!sameShown) {
+    if (!areShown(shown, this.#shownIds)) {
       this.#place(shown);
       this.#shownIds = shown.map(({ id }) => id);
     }
@@ -72,8 +70,8 @@ export class PageList implements ReceivedView {
     this.#list.hidden = shown.length === 0;
     this.#box.hidden = shown.length > 0;
     if (shown.length > 0) {
-      // Without the class, so that the placeholders come back if the list ever empties again.
-      if (this.#box.className !== "" || this.#box.childNodes.length > 0) {
+      // Without a class it is empty. Then the placeholders come back if the list ever empties again.
+      if (this.#box.className !== "") {
         this.#box.className = "";
         this.#box.replaceChildren();
       }

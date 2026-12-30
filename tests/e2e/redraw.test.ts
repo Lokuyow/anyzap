@@ -199,3 +199,17 @@ test("the list keeps existing cards and box untouched when older or unverified Z
     sameNodes: true,
   });
 });
+
+test("the list puts a Zap that arrives late where its date belongs", async () => {
+  const TWO = "wss://two.test";
+  const w = world([1, 2, 4, 5].map((sats) => zap(sats, { created_at: now() - 1000 - sats * 60 })));
+  // The profiles are asked of these relays first, and shouldn't wait for the slow one.
+  w.relays[ONE]!.events.push(...profiles());
+  w.relays[TWO] = { events: [zap(3, { created_at: now() - 1000 - 3 * 60 })], delayMs: 5000 };
+  const page = await w.page(browser, element().replace(ONE, `${ONE},${TWO}`));
+  const amounts = page.locator("any-zap .amount .number");
+  await amounts.nth(3).waitFor();
+  assert.deepEqual(await amounts.allInnerTexts(), ["1", "2", "4", "5"]);
+  await amounts.nth(4).waitFor();
+  assert.deepEqual(await amounts.allInnerTexts(), ["1", "2", "3", "4", "5"]);
+});
