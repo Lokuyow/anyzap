@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { feedKey, PersistentCache, type StorageLike } from "../../src/cache.ts";
-import { PAGE_SIZE } from "../../src/config.ts";
+import { FEED_CACHE_TTL_MS, FEED_STALE_TTL_MS, PAGE_SIZE } from "../../src/config.ts";
 import type { ZapProvider } from "../../src/lnurl.ts";
 import type { ZapReceipt } from "../../src/zap.ts";
 
@@ -216,4 +216,86 @@ test("keeps whom a list was checked against, and the older Zaps it showed, when 
   const stored = new PersistentCache(storage).getFeed("some", 60_000)!;
   assert.deepEqual(stored.payee, payee);
   assert.deepEqual(stored.shown?.map(({ id }) => id), ["old"]);
+});
+
+/** PAGE_SIZE receipts, created at 1000 and every second before it. */
+const fullPage = () => Array.from({ length: PAGE_SIZE }, (_, index) => receipt(`r${index}`, 1000 - index));
+const oldest = 1000 - (PAGE_SIZE - 1);
+
+test("an older receipt leaves a full list as it is when nothing about it changes", () => {
+  const states = [
+    { isDone: false },
+    { isDone: false, until: oldest },
+    { isDone: false, until: oldest + 5 },
+  ];
+  for (const state of states) {
+    const { storage } = memoryStorage();
+    const cache = new PersistentCache(storage);
+    cache.setFeed("some", { receipts: fullPage(), relays: ["wss://a.test"], isPartial: true, ...state });
+    const before = new PersistentCache(storage).getFeed("some", 60_000);
+    for (let index = 0; index < PAGE_SIZE; index++) cache.addReceipt("some", receipt(`old${index}`, 500 - index));
+    // From the same second as the oldest one that is kept.
+    cache.addReceipt("some", receipt("tie", oldest));
+    assert.deepEqual(new PersistentCache(storage).getFeed("some", 60_000), before);
+    assert.deepEqual(cache.getFeed("some", 60_000), before);
+  }
+});
+
+test("an older receipt still marks a full list that was done or read further as having more", () => {
+  for (const state of [{ isDone: true }, { isDone: false, until: oldest - 100 }]) {
+    const { storage } = memoryStorage();
+    const cache = new PersistentCache(storage);
+    cache.setFeed("some", { receipts: fullPage(), relays: [], ...state });
+    cache.addReceipt("some", receipt("older", 10));
+    const stored = new PersistentCache(storage).getFeed("some", 60_000)!;
+    assert.deepEqual([stored.isDone, stored.until, stored.receipts.length], [false, oldest, PAGE_SIZE]);
+    assert.ok(!stored.receipts.some(({ id }) => id === "older"));
+  }
+});
+
+test("a receipt newer than the oldest of a full list takes its place at once", () => {
+  const { storage } = memoryStorage();
+  const cache = new PersistentCache(storage);
+  cache.setFeed("some", { receipts: fullPage(), isDone: false, relays: [] });
+  cache.addReceipt("some", receipt("between", oldest + 1));
+  const ids = new PersistentCache(storage).getFeed("some", 60_000)!.receipts.map(({ id }) => id);
+  assert.ok(ids.includes("between"));
+  assert.ok(!ids.includes(`r${PAGE_SIZE - 1}`));
+});
+
+test("adding a known receipt, or one for a list that isn't saved, writes nothing", () => {
+  const { storage } = memoryStorage();
+  let writes = 0;
+  const counting: StorageLike = {
+    ...storage,
+    setItem: (key, value) => {
+      writes++;
+      storage.setItem(key, value);
+    },
+  };
+  const cache = new PersistentCache(counting);
+  cache.addReceipt("unknown", receipt("a", 1));
+  cache.setFeed("some", { receipts: [receipt("a", 1)], isDone: true, relays: [] });
+  writes = 0;
+  cache.addReceipt("some", receipt("a", 1));
+  cache.addReceipt("some", receipt("same-payment", 2, receipt("a", 1).invoice));
+  assert.equal(writes, 0);
+});
+
+test("asking for a fresh list keeps an older one that can still be shown", () => {
+  const { storage } = memoryStorage();
+  const cachedAt = Date.now() - FEED_CACHE_TTL_MS - 1000;
+  new PersistentCache(storage).setFeed("some", { receipts: [receipt("a", 1)], isDone: true, relays: [] }, cachedAt);
+  const cache = new PersistentCache(storage);
+  assert.equal(cache.getFeed("some", FEED_CACHE_TTL_MS), undefined);
+  assert.equal(cache.getFeed("some", FEED_STALE_TTL_MS)?.receipts.length, 1);
+  assert.equal(new PersistentCache(storage).getFeed("some", FEED_STALE_TTL_MS)?.receipts.length, 1);
+});
+
+test("removes a list that is too old to be shown", () => {
+  const { storage, data } = memoryStorage();
+  const cachedAt = Date.now() - FEED_STALE_TTL_MS - 1000;
+  new PersistentCache(storage).setFeed("some", { receipts: [], isDone: true, relays: [] }, cachedAt);
+  assert.equal(new PersistentCache(storage).getFeed("some", FEED_CACHE_TTL_MS), undefined);
+  assert.equal(data.get("anyzap:v2:feeds"), "{}");
 });
