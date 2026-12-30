@@ -282,3 +282,12 @@ test("waits for a slow relay while the page isn't full", async () => {
   assert.equal(await feed.loadMore(), "end");
   assert.equal(seen.length, 2);
 });
+
+test("closing the list before any relay has answered doesn't call them unreachable", async () => {
+  const { client } = fakeClient({ "wss://slow.test": { events: [zapAt(1000)], delayMs: 100 } });
+  const feed = new ZapFeed(client, target, ["wss://slow.test"], () => {});
+  const loading = feed.loadMore();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  feed.close();
+  assert.equal(await loading, "end");
+});
