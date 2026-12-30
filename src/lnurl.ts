@@ -4,6 +4,7 @@ import { LNURL_TIMEOUT_MS, PROFILE_CACHE_TTL_MS } from "./config.ts";
 import type { Profile } from "./profiles.ts";
 import { shortenMiddle } from "./text.ts";
 import type { NostrEvent } from "./types.ts";
+import { WOS_NOSTR_PUBKEY } from "./wallets.ts";
 
 export type ZapErrorCode =
   | "noPost"
@@ -52,8 +53,6 @@ export interface ZapProvider {
 const HEX_KEY = /^[0-9a-f]{64}$/i;
 const LIGHTNING_ADDRESS = /^([a-z0-9._+-]+)@([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?)$/i;
 
-/** Wallet of Satoshi's Zap signer pubkey. Its LNURL server silently ignores `a` tags with extra ":" or kinds outside 30000-39999. */
-const WOS_NOSTR_PUBKEY = "be1d89794bf92de5dd64c1e60f6a2c70c140abac9932418fee30c5c637fe9479";
 const WOS_HOST = /(?:^|\.)(?:wallet|livingroom)ofsatoshi\.com$/i;
 const strictCallbacks = new Set<string>();
 

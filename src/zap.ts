@@ -2,6 +2,7 @@ import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools/pure"
 import { invoiceMsats, ZapError } from "./lnurl.ts";
 import type { Target } from "./target.ts";
 import { tagValue, type EventTemplate, type NostrEvent } from "./types.ts";
+import { KNOWN_WALLET_SIGNERS } from "./wallets.ts";
 
 /** Someone who can sign a Zap request: a logged-in account or a client-provided signer. */
 export interface SignerAccount {
@@ -37,11 +38,12 @@ export interface Payee {
 }
 
 /**
- * Whether a receipt comes from the payee's provider and is about them. Many people share one
- * provider, so its signature alone could also belong to a Zap that somebody sent to themselves.
+ * Whether a receipt is about the payee and comes from a well-known provider or the payee's own.
+ * Many people share one provider, so its signature alone could also belong to a Zap that
+ * somebody sent to themselves.
  */
 export const isVerified = ({ signer, recipient }: ZapReceipt, payee: Payee): boolean =>
-  signer === payee.signer && recipient === payee.pubkey;
+  recipient === payee.pubkey && (signer === payee.signer || KNOWN_WALLET_SIGNERS.has(signer));
 
 export function buildZapRequest(params: {
   target: Target;

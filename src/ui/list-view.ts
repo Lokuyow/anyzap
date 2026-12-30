@@ -66,7 +66,7 @@ export class ListView {
   }
 
   /**
-   * Marks the receipts that can't be shown to come from the recipient's current wallet provider.
+   * Marks the receipts that can't be verified.
    * They aren't hidden, because receipts from a wallet used earlier look just the same.
    * Undefined means that the provider is still being looked up, and null that it wasn't found.
    */
