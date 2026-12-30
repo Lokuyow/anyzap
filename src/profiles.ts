@@ -173,11 +173,16 @@ export class ProfileStore {
 
   /** Does the same for the relay list, which `load` looks up along with the profile. */
   watchRelayList(pubkey: string, listener: Listener<NostrEvent>): () => void {
-    this.#hydrate(pubkey);
     const unwatch = this.#listListeners.add(pubkey, listener);
-    const known = this.#lists.get(pubkey);
+    const known = this.relayList(pubkey);
     if (known) listener(known);
     return unwatch;
+  }
+
+  /** The newest relay list (kind 10002) known for this person, from memory or cache. */
+  relayList(pubkey: string): NostrEvent | undefined {
+    this.#hydrate(pubkey);
+    return this.#lists.get(pubkey);
   }
 
   /**
