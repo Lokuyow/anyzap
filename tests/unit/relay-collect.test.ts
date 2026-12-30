@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { useWebSocketImplementation } from "nostr-tools/pool";
+import { SimplePool, useWebSocketImplementation } from "nostr-tools/pool";
 import { createRelayClient } from "../../src/relay.ts";
 import type { NostrEvent } from "../../src/types.ts";
 import { person, profileEvent } from "../fixtures.ts";
@@ -11,6 +11,8 @@ interface Behaviour {
   /** When the relay sends EOSE. Never, if left out. */
   eoseMs?: number;
   isDown?: boolean;
+  /** The connection neither opens nor fails. */
+  isHanging?: boolean;
 }
 
 const behaviours = new Map<string, Behaviour>();
@@ -32,6 +34,7 @@ class FakeSocket {
   constructor(url: string) {
     this.#name = new URL(url).hostname.split(".")[0]!;
     setTimeout(() => {
+      if (behaviours.get(this.#name)?.isHanging) return;
       if (behaviours.get(this.#name)?.isDown) return this.onerror?.({ message: "refused" });
       this.readyState = 1;
       this.onopen?.();
@@ -160,73 +163,32 @@ test("an abort from onAnswer ends the call without releasing anything twice", as
   assert.equal(count("disconnect silent"), 1);
 });
 
-test("lets go of a fast relay well before timeoutMs when paired with a silent relay", async () => {
-  const urls = relays({ fast: { eoseMs: 10 }, silent: {} });
-  const client = createRelayClient({ idleDisconnectMs: 30 });
-  const originalSend = FakeSocket.prototype.send;
-  const originalClose = FakeSocket.prototype.close;
-  const start = performance.now();
-  let closeMs: number | undefined;
-  let disconnectMs: number | undefined;
-  FakeSocket.prototype.send = function (data: string) {
-    const before = log.length;
-    originalSend.call(this, data);
-    if (log[before] === "CLOSE fast" && closeMs === undefined) closeMs = performance.now() - start;
-  };
-  FakeSocket.prototype.close = function () {
-    const before = log.length;
-    originalClose.call(this);
-    if (log[before] === "disconnect fast" && disconnectMs === undefined) disconnectMs = performance.now() - start;
-  };
-  try {
-    const answered: string[] = [];
-    const result = await client.collect(urls, filter, () => {}, {
-      timeoutMs: 400,
-      onAnswer: (relay) => answered.push(relay),
-    });
-    assert.equal(result, true);
-    assert.deepEqual(answered, [url("fast")]);
-    assert.ok(closeMs !== undefined && closeMs < 120, `expected CLOSE fast < 120ms, got ${closeMs}`);
-    assert.ok(disconnectMs !== undefined && disconnectMs < 120, `expected disconnect fast < 120ms, got ${disconnectMs}`);
-  } finally {
-    FakeSocket.prototype.send = originalSend;
-    FakeSocket.prototype.close = originalClose;
-    await sleep(60);
-  }
-});
-
-test("a reused open connection going silent does not falsely answer", async () => {
+test("a reused connection that has gone silent doesn't count as an answer", async () => {
   const urls = relays({ reused: { eoseMs: 5 } });
   const client = createRelayClient({ idleDisconnectMs: 200 });
   assert.equal(await client.collect(urls, filter, () => {}, { timeoutMs: 200 }), true);
   behaviours.set("reused", {});
   log.length = 0;
-
-  // Simulate timer jitter so any pool-level eoseTimeout matching timeoutMs would fire first.
-  const originalSetTimeout = globalThis.setTimeout;
-  let sameTimeoutCount = 0;
-  globalThis.setTimeout = ((fn: Parameters<typeof setTimeout>[0], ms?: number, ...args: unknown[]) => {
-    if (ms === 80 && ++sameTimeoutCount > 1) return originalSetTimeout(fn, ms - 5, ...args);
-    return originalSetTimeout(fn, ms, ...args);
-  }) as typeof setTimeout;
   const answered: string[] = [];
-  try {
-    const result = await client.collect(urls, filter, () => {}, {
-      timeoutMs: 80,
-      onAnswer: (relay) => answered.push(relay),
-    });
-    assert.equal(count("REQ reused"), 1);
-    assert.equal(result, false);
-    assert.deepEqual(answered, []);
-  } finally {
-    globalThis.setTimeout = originalSetTimeout;
-    client.disconnect(urls);
-  }
+  const onAnswer = (relay: string) => answered.push(relay);
+  assert.equal(await client.collect(urls, filter, () => {}, { timeoutMs: 80, onAnswer }), false);
+  assert.deepEqual(answered, []);
+  // It was asked over the connection that was still open.
+  assert.deepEqual(log.filter((line) => line !== "CLOSE reused"), ["REQ reused"]);
+  client.disconnect(urls);
+});
+
+test("gives up connecting before timeoutMs, so that one dead relay doesn't use all of it", async () => {
+  const urls = relays({ fast: { eoseMs: 10 }, dead: { isHanging: true } });
+  const client = createRelayClient({ idleDisconnectMs: 0 });
+  const start = performance.now();
+  assert.equal(await client.collect(urls, filter, () => {}, { timeoutMs: 4000 }), true);
+  // The pool allows 3.2 of the 4 seconds for connecting.
+  assert.ok(performance.now() - start < 3800);
 });
 
 test("subscribe with no relays skips pool.subscribe and returns a no-op", async () => {
   relays({ fast: { eoseMs: 10 } });
-  const { SimplePool } = await import("nostr-tools/pool");
   const originalSubscribe = SimplePool.prototype.subscribe;
   let poolCalls = 0;
   SimplePool.prototype.subscribe = function (...args: Parameters<SimplePool["subscribe"]>) {

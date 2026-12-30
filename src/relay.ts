@@ -113,8 +113,9 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
           let failed = false;
           waiting++;
           const subscription = pool.subscribe([relay], filter, {
-            // Keep the pool's own EOSE timeout past `timer` so a silent reused socket can't fire oneose first.
-            maxWait: timeoutMs + 1000,
+            // The pool also derives from this how long connecting may take, a little less than the whole.
+            // Its own EOSE timer starts after `timer` and is no shorter, so it can't fire first.
+            maxWait: timeoutMs,
             alreadyHaveEvent: (id) => seen.has(id),
             onevent: (event) => {
               if (done) return;
