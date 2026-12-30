@@ -180,6 +180,12 @@ export class ProfileStore {
     return unwatch;
   }
 
+  /** The newest relay list (kind 10002) known for this person, from memory or cache. */
+  relayList(pubkey: string): NostrEvent | undefined {
+    this.#hydrate(pubkey);
+    return this.#lists.get(pubkey);
+  }
+
   /**
    * Looks the profile up. Resolves once every relay asked has answered or timed out, so
    * `get` then returns the newest version that any of them holds. `relays` are asked next to

@@ -133,6 +133,7 @@ class Widget {
   #cachedSeed: CachedFeed | undefined;
   /** The relays that the recipient reads from, if they were found before the feed was needed. */
   #inbox: string[] = [];
+  #recipient: Recipient | undefined;
   #recipientStarted = false;
   #hasCachedView = false;
   #pendingDoneState: "more" | "end" | undefined;
@@ -187,7 +188,8 @@ class Widget {
   open(view = this.#options.view): ZapDialogHandle {
     // Whoever is logged in to the app now, and not when the list was made.
     const { signer, login } = this.#host;
-    const options = { ...this.#options, view, signer: signer ?? undefined, login };
+    const event = this.#options.event ?? (this.#recipient?.target?.type === "event" ? this.#recipient.event : undefined);
+    const options = { ...this.#options, view, ...(event ? { event } : {}), signer: signer ?? undefined, login };
     return new ZapDialog(options, { place: this.#host, onReceipt: (receipt) => this.#add(receipt) });
   }
 
@@ -324,7 +326,7 @@ class Widget {
     const { client, profiles, cache } = sharedStores();
     const { signal } = this.#abort;
     const preferOwn = this.#ownRelays.length > 0;
-    new Recipient({
+    this.#recipient = new Recipient({
       client,
       profiles,
       cache,

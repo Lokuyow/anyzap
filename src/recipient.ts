@@ -218,11 +218,22 @@ export class Recipient {
 
     // Many posts are only on the relays that their author writes to. An nevent can name a wrong
     // author, but then those relays just don't have the event.
+    const tried = new Set(relays);
+    const known = this.#params.profiles.relayList(pubkey);
+    if (known) {
+      const knownWrites = writeRelays(known).filter((relay) => !tried.has(relay));
+      for (const relay of knownWrites) tried.add(relay);
+      if (knownWrites.length > 0) await this.#collectEvent(knownWrites, filter);
+      if (this.event || this.#signal.aborted) return this.event;
+    }
+
     const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...profileRelays], {
       timeoutMs: ADDRESS_TIMEOUT_MS,
       signal: this.#signal,
     });
-    await this.#collectEvent(list ? writeRelays(list).filter((relay) => !relays.includes(relay)) : [], filter);
+    if (list) this.#params.profiles.offer(list);
+    const more = list ? writeRelays(list).filter((relay) => !tried.has(relay)) : [];
+    if (more.length > 0) await this.#collectEvent(more, filter);
     return this.event;
   }
 

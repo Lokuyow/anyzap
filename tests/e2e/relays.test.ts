@@ -684,7 +684,7 @@ test("opening the dialog from the element looks for the newest version of an art
 });
 
 // The goal of issue #53. Remove `todo` once the element hands its post to the dialog.
-test("opening the dialog from the element doesn't ask for the post again", { todo: "issue #53, step 2" }, async () => {
+test("opening the dialog from the element doesn't ask for the post again", async () => {
   const w = world([LIST], {
     [DEFAULT]: { events: [post, zap(6_000, { extraTags: [["e", post.id]] })] },
   });
