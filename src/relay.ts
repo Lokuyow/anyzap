@@ -12,7 +12,9 @@ import type { Filter, NostrEvent } from "./types.ts";
 export interface RelayClient {
   /**
    * Streams stored events as they arrive. Resolves when every relay has sent EOSE, failed or
-   * used up `timeoutMs`, or when `signal` aborts. Resolves to false if no relay answered.
+   * used up `timeoutMs`, or when `signal` aborts. Resolves to false if no relay answered, which
+   * includes an abort before any relay has sent an event or EOSE. A relay that has sent EOSE or
+   * failed is let go at once, without waiting for the others.
    * `onAnswer` is told of each relay that has sent all it has.
    */
   collect(
@@ -49,27 +51,29 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
     }
   };
 
-  const release = (relays: string[]) => {
-    for (const relay of new Set(relays)) {
-      const next = (active.get(relay) ?? 0) - 1;
-      if (next > 0) {
-        active.set(relay, next);
-        continue;
-      }
-      active.delete(relay);
-      clearIdle(relay);
-      if (idleDisconnectMs <= 0) {
-        pool.close([relay]);
-      } else {
-        idleTimers.set(
-          relay,
-          setTimeout(() => {
-            idleTimers.delete(relay);
-            if ((active.get(relay) ?? 0) === 0) pool.close([relay]);
-          }, idleDisconnectMs),
-        );
-      }
+  const releaseOne = (relay: string) => {
+    const next = (active.get(relay) ?? 0) - 1;
+    if (next > 0) {
+      active.set(relay, next);
+      return;
     }
+    active.delete(relay);
+    clearIdle(relay);
+    if (idleDisconnectMs <= 0) {
+      pool.close([relay]);
+    } else {
+      idleTimers.set(
+        relay,
+        setTimeout(() => {
+          idleTimers.delete(relay);
+          if ((active.get(relay) ?? 0) === 0) pool.close([relay]);
+        }, idleDisconnectMs),
+      );
+    }
+  };
+
+  const release = (relays: string[]) => {
+    for (const relay of new Set(relays)) releaseOne(relay);
   };
 
   return {
@@ -80,20 +84,26 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
 
       return new Promise((resolve) => {
         const seen = new Set<string>();
-        const subscriptions: Array<{ close(): void }> = [];
+        const open = new Map<string, { close(): void }>();
         let waiting = 0;
         let answered = false;
         let done = false;
+        const letGo = (relay: string) => {
+          const subscription = open.get(relay);
+          if (!subscription) return;
+          open.delete(relay);
+          subscription.close();
+          releaseOne(relay);
+        };
         const finish = (result: boolean) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
-          for (const subscription of subscriptions) subscription.close();
-          release(unique);
+          for (const relay of [...open.keys()]) letGo(relay);
           resolve(result);
         };
-        const onAbort = () => finish(true);
+        const onAbort = () => finish(answered);
         // The pool limits connecting and answering separately, so limit the sum here.
         const timer = setTimeout(() => finish(answered), timeoutMs);
         signal?.addEventListener("abort", onAbort);
@@ -103,6 +113,8 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
           let failed = false;
           waiting++;
           const subscription = pool.subscribe([relay], filter, {
+            // The pool also derives from this how long connecting may take, a little less than the whole.
+            // Its own EOSE timer starts after `timer` and is no shorter, so it can't fire first.
             maxWait: timeoutMs,
             alreadyHaveEvent: (id) => seen.has(id),
             onevent: (event) => {
@@ -114,20 +126,27 @@ export function createRelayClient(options: { idleDisconnectMs?: number } = {}): 
             // Also called when the relay fails, just before onclose.
             oneose: () =>
               queueMicrotask(() => {
-                if (!failed && !done) {
-                  answered = true;
-                  onAnswer?.(relay);
+                if (!done) {
+                  // Read first, because closing can also run onclose. Let go before onAnswer, which
+                  // may abort and so end the whole call.
+                  const hasFailed = failed;
+                  letGo(relay);
+                  if (!hasFailed) {
+                    answered = true;
+                    onAnswer?.(relay);
+                  }
                 }
                 if (--waiting === 0) finish(answered);
               }),
             onclose: () => (failed = true),
           });
-          subscriptions.push(subscription);
+          open.set(relay, subscription);
         }
       });
     },
 
     subscribe(relays, filter, onEvent) {
+      if (relays.length === 0) return () => {};
       const unique = [...new Set(relays)];
       let closed = false;
       acquire(unique);
