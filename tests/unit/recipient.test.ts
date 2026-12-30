@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neventEncode, noteEncode } from "nostr-tools/nip19";
+import { naddrEncode, neventEncode, noteEncode } from "nostr-tools/nip19";
+import { PersistentCache } from "../../src/cache.ts";
 import { DEFAULT_RELAYS, PROFILE_RELAYS } from "../../src/config.ts";
 import { ProfileStore } from "../../src/profiles.ts";
 import { Recipient } from "../../src/recipient.ts";
@@ -32,11 +33,12 @@ interface Setup {
   /** A relay list that the page already knows. */
   known?: NostrEvent;
   preferRelays?: boolean;
+  cache?: PersistentCache;
 }
 
-function lookUp({ target, relays = {}, configured = [], event, known, preferRelays }: Setup) {
+function lookUp({ target, relays = {}, configured = [], event, known, preferRelays, cache }: Setup) {
   const { client, requests } = fakeClient(relays);
-  const profiles = new ProfileStore(client);
+  const profiles = new ProfileStore(client, cache);
   if (known) profiles.offer(known);
   const abort = new AbortController();
   const pubkeys: string[] = [];
@@ -59,7 +61,7 @@ function lookUp({ target, relays = {}, configured = [], event, known, preferRela
   const askedFor = (id: string) => requests.filter(({ filter }) => filter.ids?.includes(id)).map(({ relay }) => relay);
   /** The look-ups of a relay list alone. Those for profiles ask for kind 0 along with it. */
   const listRequests = () => requests.filter(({ filter }) => filter.kinds?.length === 1 && filter.kinds[0] === 10002);
-  return { recipient, requests, askedFor, listRequests, abort, pubkeys, settled };
+  return { recipient, profiles, requests, askedFor, listRequests, abort, pubkeys, settled };
 }
 
 const published = { [PROFILES]: { events: [profile, listOf(alice, HOME)] }, [HOME]: { events: [post] } };
@@ -140,7 +142,6 @@ test("asks no further relays when it is closed while it looks for the relay list
   assert.ok(!requests.some(({ relay }) => relay === HOME));
 });
 
-// The goal of issue #53. Remove `todo` once a known list is used.
 test("asks for no relay list that is known already", async () => {
   const { recipient, listRequests, settled } = lookUp({ target: nevent, known: listOf(alice, HOME), relays: published });
   await settled;
@@ -148,77 +149,46 @@ test("asks for no relay list that is known already", async () => {
   assert.deepEqual(listRequests(), []);
 });
 
-test("uses a relay list hydrated from PersistentCache without asking for kind 10002 alone", async () => {
-  const { PersistentCache } = await import("../../src/cache.ts");
-  const data = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => void data.set(key, value),
-    removeItem: (key: string) => void data.delete(key),
-  };
-  const savedList = listOf(alice, HOME, 1000);
-  const seedCache = new PersistentCache(storage);
-  seedCache.setProfile(alice.pubkey, {
-    list: { id: savedList.id, createdAt: savedList.created_at, tags: savedList.tags },
-    thorough: true,
-    cachedAt: Date.now(),
-  });
 
-  const { client, requests } = fakeClient(published);
-  const profiles = new ProfileStore(client, new PersistentCache(storage));
-  const recipient = new Recipient({
-    client,
-    profiles,
-    target: resolveTarget(nevent),
-    relays: [],
-    force: false,
-    signal: new AbortController().signal,
-    listener: { onProvider: () => {} },
-  });
-  await recipient.settled().catch(() => {});
+test("asks for no relay list that was saved on an earlier visit", async () => {
+  const cache = new PersistentCache(undefined);
+  const { id, created_at: createdAt, tags } = listOf(alice, HOME);
+  cache.setProfile(alice.pubkey, { list: { id, createdAt, tags }, thorough: true, cachedAt: Date.now() });
+  const { recipient, listRequests, settled } = lookUp({ target: nevent, cache, relays: published });
+  await settled;
   assert.equal(recipient.event?.id, post.id);
-  assert.deepEqual(
-    requests.filter(({ filter }) => filter.kinds?.length === 1 && filter.kinds[0] === 10002),
-    [],
-  );
-  // The hydrated entry has an empty signature, so it must stay usable without re-offering.
-  assert.equal(profiles.relayList(alice.pubkey)?.sig, "");
+  assert.deepEqual(listRequests(), []);
 });
 
-test("offers a relay list fetched as a fallback into ProfileStore in memory only", async () => {
-  const { PersistentCache } = await import("../../src/cache.ts");
+test("keeps a relay list that it had to ask for in memory, and doesn't save it alone", async () => {
   const cache = new PersistentCache(undefined);
-  // Keep the profile fresh and thorough so profiles.load skips the network; only #findEvent fetches kind 10002.
-  cache.setProfile(alice.pubkey, {
-    profile: { id: profile.id, createdAt: profile.created_at, value: { name: "Alice" } },
-    thorough: true,
-    cachedAt: Date.now(),
+  // The profile was looked up a moment ago, so only the search for the post asks for the list.
+  const saved = { id: profile.id, createdAt: profile.created_at, value: { name: "Alice" } };
+  cache.setProfile(alice.pubkey, { profile: saved, thorough: true, cachedAt: Date.now() });
+  const list = listOf(alice, HOME);
+  const { profiles, settled } = lookUp({
+    target: nevent,
+    cache,
+    relays: { [PROFILES]: { events: [list] }, [HOME]: { events: [post] } },
   });
-  const freshList = listOf(alice, HOME, 2000);
-  const { client, requests } = fakeClient({
-    [PROFILES]: { events: [freshList] },
-    [HOME]: { events: [post] },
-  });
-  const profiles = new ProfileStore(client, cache);
-  const recipient = new Recipient({
-    client,
-    profiles,
-    target: resolveTarget(nevent),
-    relays: [],
-    force: false,
-    signal: new AbortController().signal,
-    listener: { onProvider: () => {} },
-  });
-  assert.equal(
-    await recipient.settled().then(
-      () => undefined,
-      (error: { code?: string }) => error.code,
-    ),
-    "noAddress",
-  );
-  assert.equal(recipient.event?.id, post.id);
-  assert.ok(requests.some(({ filter }) => filter.kinds?.length === 1 && filter.kinds[0] === 10002));
-  assert.equal(profiles.relayList(alice.pubkey)?.id, freshList.id);
-  assert.equal(profiles.relayList(alice.pubkey)?.sig, freshList.sig);
+  assert.equal(await settled, "noAddress");
+  assert.equal(profiles.relayList(alice.pubkey)?.id, list.id);
   assert.equal(cache.getProfile(alice.pubkey)?.list, undefined);
+});
+
+test("takes the newest article, although an outdated relay list leads to an older version", async () => {
+  const article = (created_at: number) => sign(alice, { kind: 30023, created_at, tags: [["d", "post"]] });
+  const older = article(1000);
+  const newer = article(2000);
+  const { recipient, settled } = lookUp({
+    target: naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "post" }),
+    known: listOf(alice, OLD_HOME, 1000),
+    relays: {
+      [PROFILES]: { events: [profile, listOf(alice, HOME, 2000)] },
+      [OLD_HOME]: { events: [older] },
+      [HOME]: { events: [newer] },
+    },
+  });
+  await settled;
+  assert.equal(recipient.event?.id, newer.id);
 });

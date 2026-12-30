@@ -188,8 +188,9 @@ class Widget {
   open(view = this.#options.view): ZapDialogHandle {
     // Whoever is logged in to the app now, and not when the list was made.
     const { signer, login } = this.#host;
-    const event = this.#options.event ?? (this.#recipient?.target?.type === "event" ? this.#recipient.event : undefined);
-    const options = { ...this.#options, view, ...(event ? { event } : {}), signer: signer ?? undefined, login };
+    // The dialog needn't look for a post again, which never changes. It does for an article.
+    const event = this.#recipient?.target?.type === "event" ? this.#recipient.event : undefined;
+    const options = { ...this.#options, view, event, signer: signer ?? undefined, login };
     return new ZapDialog(options, { place: this.#host, onReceipt: (receipt) => this.#add(receipt) });
   }
 

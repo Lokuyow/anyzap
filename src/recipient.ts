@@ -218,22 +218,26 @@ export class Recipient {
 
     // Many posts are only on the relays that their author writes to. An nevent can name a wrong
     // author, but then those relays just don't have the event.
-    const tried = new Set(relays);
-    const known = this.#params.profiles.relayList(pubkey);
-    if (known) {
-      const knownWrites = writeRelays(known).filter((relay) => !tried.has(relay));
-      for (const relay of knownWrites) tried.add(relay);
-      if (knownWrites.length > 0) await this.#collectEvent(knownWrites, filter);
-      if (this.event || this.#signal.aborted) return this.event;
-    }
+    const asked = new Set(relays);
+    const askWriteRelays = async (list: NostrEvent) => {
+      const rest = writeRelays(list).filter((relay) => !asked.has(relay));
+      for (const relay of rest) asked.add(relay);
+      await this.#collectEvent(rest, filter);
+    };
+    // A post never changes, so a list that is known already will do if its relays have it. An
+    // article can have a newer version on relays that only a newer list names.
+    const known = eventId ? this.#params.profiles.relayList(pubkey) : undefined;
+    if (known) await askWriteRelays(known);
+    if (this.event || this.#signal.aborted) return this.event;
 
     const list = await findRelayList(this.#client, pubkey, [...PROFILE_RELAYS, ...profileRelays], {
       timeoutMs: ADDRESS_TIMEOUT_MS,
       signal: this.#signal,
     });
-    if (list) this.#params.profiles.offer(list);
-    const more = list ? writeRelays(list).filter((relay) => !tried.has(relay)) : [];
-    if (more.length > 0) await this.#collectEvent(more, filter);
+    if (list) {
+      this.#params.profiles.offer(list);
+      await askWriteRelays(list);
+    }
     return this.event;
   }
 
