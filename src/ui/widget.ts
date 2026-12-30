@@ -85,8 +85,9 @@ export function defineWidget(): void {
         this.#restart();
       }
 
-      attributeChangedCallback() {
-        this.#restart();
+      /** Also called when a value is set again as it is, as frameworks and scripts do. */
+      attributeChangedCallback(_name: string, oldValue: string | null, newValue: string | null) {
+        if (oldValue !== newValue) this.#restart();
       }
 
       /** Waits a moment, so that several changes at once count as one. */

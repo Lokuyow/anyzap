@@ -65,11 +65,16 @@ export class PageList implements ReceivedView {
     const problem = state === "unreachable" ? text.unreachable : state === "failed" ? failure : "";
     this.#list.hidden = shown.length === 0;
     this.#box.hidden = shown.length > 0;
-    if (state === "loading") {
-      this.#box.className = "waiting";
-      this.#box.replaceChildren(h("span"), h("span"));
-    } else if (shown.length > 0) {
+    if (shown.length > 0) {
+      // Without the class, so that the placeholders come back if the list ever empties again.
+      this.#box.className = "";
       this.#box.replaceChildren();
+    } else if (state === "loading") {
+      // As with the bolt below, they stay as they are while receipts keep arriving.
+      if (this.#box.className !== "waiting") {
+        this.#box.className = "waiting";
+        this.#box.replaceChildren(h("span"), h("span"));
+      }
     } else if (isBroken || hasUnverified) {
       this.#box.className = "message";
       this.#box.replaceChildren(isBroken ? problem : text.noneVerified);

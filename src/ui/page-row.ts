@@ -11,17 +11,21 @@ export class PageRow implements ReceivedView {
   readonly element: HTMLButtonElement;
   readonly #context: CardContext;
   readonly #chips = new Map<string, HTMLElement>();
+  readonly #said: HTMLElement;
 
   constructor(context: CardContext, onOpen: () => void) {
     this.#context = context;
+    this.#said = h("span", { class: "said" }, context.text.openList);
     this.element = h("button", { type: "button", class: "supporters", hidden: true, onclick: onOpen });
   }
 
   update({ verified }: Received): void {
-    this.element.replaceChildren(
-      ...verified.slice(0, this.limit).map((receipt) => this.#chip(receipt)),
-      h("span", { class: "said" }, this.#context.text.openList),
-    );
+    const content = [...verified.slice(0, this.limit).map((receipt) => this.#chip(receipt)), this.#said];
+    // Most updates bring nothing that the row shows, and then its nodes stay where they are.
+    const isShown =
+      content.length === this.element.children.length &&
+      content.every((node, index) => node === this.element.children[index]);
+    if (!isShown) this.element.replaceChildren(...content);
     this.element.hidden = verified.length === 0;
   }
 
