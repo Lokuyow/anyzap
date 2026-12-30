@@ -203,20 +203,17 @@ export class ProfileStore {
         for (const relay of relays) batch.relays.add(relay);
         return loading.promise;
       }
-      const asked = new Set(cleanRelays([...PROFILE_RELAYS, ...batch.relays]));
+      const covered =
+        batch.preferRelays && !loading.thorough
+          ? cleanRelays(batch.relays)
+          : cleanRelays([...PROFILE_RELAYS, ...batch.relays]);
+      const asked = new Set(covered);
       const hasNewRelay = cleanRelays(relays).some((relay) => !asked.has(relay));
       if (!force && !hasNewRelay && (fast || loading.thorough)) return loading.promise;
-      return loading.promise
-        .catch(() => false)
-        .then((found) => {
-          if (!hasNewRelay) return this.load(pubkey, relays, options);
-          // A fast lookup needs any version. Otherwise what was just saved as looked up mustn't
-          // keep the new relays from being asked.
-          return (!force && fast && found) || this.load(pubkey, relays, { ...options, force: true });
-        });
+      // Fall through to start/join a fresh unstarted batch in parallel instead of serializing behind loading.promise.
     }
 
-    if (!force) {
+    if (!force && !loading) {
       const hasData = this.#newest.has(pubkey) || this.#lists.has(pubkey);
       const ttl = this.#cache && hasData ? PROFILE_CACHE_TTL_MS : FRESH_MS;
       const checkedAt = fast
@@ -242,7 +239,10 @@ export class ProfileStore {
         const now = Date.now();
         const thorough = batch.thorough.has(pubkey);
         if (!found.has(pubkey)) {
-          this.#missed.set(pubkey, { at: now, thorough });
+          const prev = this.#missed.get(pubkey);
+          if (!prev || !prev.thorough || thorough || now - prev.at >= FRESH_MS) {
+            this.#missed.set(pubkey, { at: now, thorough });
+          }
           return false;
         }
         this.#loadedAt.set(pubkey, now);
@@ -390,6 +390,14 @@ export class ProfileStore {
         );
       }
     };
+
+    if (
+      targetAuthors.some(
+        (author) => this.#lists.has(author) && (thoroughAuthors.has(author) || !this.#newest.has(author)),
+      )
+    ) {
+      timer ??= setTimeout(askWriteRelays, WRITE_RELAY_DELAY_MS);
+    }
 
     const hasThorough = targetAuthors.some((author) => thoroughAuthors.has(author));
     await this.#collectWithSettle(relays, targetAuthors, !hasThorough, (event) => {

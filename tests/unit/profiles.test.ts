@@ -395,3 +395,101 @@ test("a relay list known from before is used though no relay sends it again", as
   assert.equal(await store.load(alice.pubkey), true);
   assert.equal(store.get(alice.pubkey)?.name, "home");
 });
+
+test("a thorough lookup during a slow started fast batch runs in parallel", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const relayList = sign(alice, { kind: 10002, tags: [["r", home, "write"]] });
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000), relayList], delayMs: 500 },
+    [slow]: { events: [], delayMs: 500 },
+    [home]: { events: [profileEvent(alice, { name: "new" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  const startedAt = Date.now();
+  assert.equal(await store.load(alice.pubkey), true);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 750, `expected parallel thorough lookup < 750ms, got ${elapsed}ms`);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+test("a burst of forced lookups during a slow started thorough batch runs in parallel as one batch", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "Alice" }, 1000)], delayMs: 500 },
+    [slow]: { events: [], delayMs: 500 },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  const startedAt = Date.now();
+  const forced = [1, 2, 3].map(() => store.load(alice.pubkey, [], { force: true }));
+  assert.deepEqual(await Promise.all([first, ...forced]), [true, true, true, true]);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 800, `expected parallel forced burst < 800ms, got ${elapsed}ms`);
+  assert.equal(requests.length, 2 * PROFILE_RELAYS.length);
+});
+
+test("a known relay list schedules write relays in parallel with slow PROFILE_RELAYS, while fast still skips them once kind 0 is found", async () => {
+  const alice = person();
+  const bob = person();
+  const aliceHome = "wss://alice-home.example.com";
+  const bobHome = "wss://bob-home.example.com";
+  const { client, requests } = fakeClient({
+    [fast]: { events: [profileEvent(bob, { name: "Bob" }, 1000)], delayMs: 600 },
+    [slow]: { events: [], delayMs: 600 },
+    [aliceHome]: { events: [profileEvent(alice, { name: "Alice home" }, 1000)], delayMs: 400 },
+    [bobHome]: { events: [profileEvent(bob, { name: "Bob home" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  store.offer(sign(alice, { kind: 10002, tags: [["r", aliceHome, "write"]] }));
+  const startedAt = Date.now();
+  assert.equal(await store.load(alice.pubkey), true);
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 850, `expected early write relay scheduling < 850ms, got ${elapsed}ms`);
+  assert.equal(store.get(alice.pubkey)?.name, "Alice home");
+  assert.equal(requests.filter(({ relay }) => relay === aliceHome).length, 1);
+
+  store.offer(sign(bob, { kind: 10002, tags: [["r", bobHome, "write"]] }));
+  store.offer(profileEvent(bob, { name: "Bob cached" }, 500));
+  assert.equal(await store.load(bob.pubkey, [], { fast: true, force: true }), true);
+  assert.ok(!requests.some(({ relay }) => relay === bobHome));
+});
+
+test("a started fast preferRelays batch does not swallow a lookup needing a relay outside batch.relays", async () => {
+  const alice = person();
+  const own = "wss://own.example.com";
+  const { client, requests } = fakeClient({
+    [own]: { events: [profileEvent(alice, { name: "own" }, 1000)], delayMs: 500 },
+    [fast]: { events: [profileEvent(alice, { name: "pub" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [own], { fast: true, preferRelays: true });
+  await sleep(STARTED_MS);
+  assert.equal(await store.load(alice.pubkey, [fast], { fast: true }), true);
+  assert.ok(requests.some(({ relay }) => relay === fast));
+  assert.equal(store.get(alice.pubkey)?.name, "pub");
+  await first;
+});
+
+test("a slower fast miss does not downgrade a fresh thorough miss", async () => {
+  const alice = person();
+  const own = "wss://own.example.com";
+  const { client, requests } = fakeClient({
+    [own]: { events: [], delayMs: 400 },
+    [fast]: { events: [] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [own], { fast: true, preferRelays: true });
+  await sleep(STARTED_MS);
+  // Thorough misses first while the started fast batch is still running.
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(await first, false);
+  const count = requests.length;
+  // A subsequent thorough lookup must still hit the cached thorough miss.
+  assert.equal(await store.load(alice.pubkey), false);
+  assert.equal(requests.length, count);
+});
