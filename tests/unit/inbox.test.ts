@@ -97,7 +97,7 @@ test("stops the probes when the dialog's signal aborts", () => {
   assert.ok(asked.every(({ signal }) => signal?.aborted));
 });
 
-test("stops the other probes once one relay has answered", { todo: "issue #54, step 2" }, async () => {
+test("stops the other probes once one relay has answered", async () => {
   const { client, asked } = probes();
   const abort = new AbortController();
   const result = receiptRelays(client, RECIPIENT, [A, B], abort.signal);
@@ -106,4 +106,15 @@ test("stops the other probes once one relay has answered", { todo: "issue #54, s
   assert.equal(asked[1]!.signal?.aborted, true);
   // Only the probes end. The signal is the whole dialog's.
   assert.equal(abort.signal.aborted, false);
+});
+
+test("takes the usual relays when the parent signal aborts even if collect resolves true on abort", async () => {
+  const { client, asked } = probes();
+  const abort = new AbortController();
+  const result = receiptRelays(client, RECIPIENT, [A, B], abort.signal);
+  for (const probe of asked) {
+    probe.signal?.addEventListener("abort", () => probe.answer(true), { once: true });
+  }
+  abort.abort();
+  assert.deepEqual(await result, DEFAULT_RELAYS);
 });

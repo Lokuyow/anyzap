@@ -68,6 +68,9 @@ export class ZapDialog implements ZapDialogHandle {
   #recipientPubkey: string | undefined;
   /** Where the receipt of a new Zap is requested. */
   #receiptRelays: Promise<string[]>;
+  #sendShown = false;
+  #latestInbox: { pubkey: string; relays: string[] } | undefined;
+  #probedInbox: { pubkey: string; key: string; abort: AbortController } | undefined;
   readonly #feed: ZapFeed;
   readonly #recipient: Recipient;
   readonly #list: ListView;
@@ -209,7 +212,8 @@ export class ZapDialog implements ZapDialogHandle {
           // Relays that the page names are the only ones to use.
           if (configured.length > 0) return;
           const inbox = readRelays(list);
-          this.#receiptRelays = receiptRelays(client, pubkey, inbox, signal);
+          this.#latestInbox = { pubkey, relays: inbox };
+          if (this.#sendShown) this.#probeReceiptRelays();
           if (this.#feed.addRelays(inbox)) {
             if (this.#listStarted) this.#list.resume();
             else this.#hasUnreadRelays = true;
@@ -294,7 +298,11 @@ export class ZapDialog implements ZapDialogHandle {
     closeButton.addEventListener("click", () => this.close());
     this.#back.addEventListener("click", () => this.#leave("send"));
     this.#zapButton.addEventListener("click", () => {
-      if (this.#recipient.retry()) this.#send.clearError();
+      if (this.#recipient.retry()) {
+        this.#probedInbox?.abort.abort();
+        this.#probedInbox = undefined;
+        this.#send.clearError();
+      }
       this.#show("send");
       this.#focus();
     });
@@ -343,7 +351,26 @@ export class ZapDialog implements ZapDialogHandle {
     this.#back.hidden = view !== "invoice";
     if (view !== "list") this.#announce("");
     if (view !== "invoice") this.#invoice.clear();
+    if (view === "send") {
+      this.#sendShown = true;
+      this.#probeReceiptRelays();
+    }
     if (view === "list" && this.#dialog.open) this.#startList();
+  }
+
+  #probeReceiptRelays(): void {
+    if (!this.#latestInbox || this.#abort.signal.aborted) return;
+    const { pubkey, relays } = this.#latestInbox;
+    const key = relays.join("\0");
+    if (this.#probedInbox?.pubkey === pubkey && this.#probedInbox.key === key) return;
+    this.#probedInbox?.abort.abort();
+    const abort = new AbortController();
+    const onClose = () => abort.abort();
+    this.#abort.signal.addEventListener("abort", onClose, { once: true });
+    this.#probedInbox = { pubkey, key, abort };
+    this.#receiptRelays = receiptRelays(sharedStores().client, pubkey, relays, abort.signal).finally(() => {
+      this.#abort.signal.removeEventListener("abort", onClose);
+    });
   }
 
   /** Starts loading past Zaps and listening for new ones once the list is actually shown. */
@@ -394,7 +421,12 @@ export class ZapDialog implements ZapDialogHandle {
     try {
       // Pay the wallet in the newest profile, not in whichever version arrived first.
       const { target, pubkey, provider } = await this.#recipient.settled();
-      const relays = await this.#receiptRelays;
+      let probe = this.#receiptRelays;
+      let relays = await probe;
+      while (probe !== this.#receiptRelays && !abandoned()) {
+        probe = this.#receiptRelays;
+        relays = await probe;
+      }
       if (abandoned()) return;
       const askInvoice = async (address: string | undefined): Promise<string | undefined> => {
         const template = buildZapRequest({

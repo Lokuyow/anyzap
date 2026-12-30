@@ -20,11 +20,25 @@ export async function receiptRelays(
 
 /** Resolves as soon as one of the relays has answered, or when none of them can any more. */
 function anyAnswers(client: RelayClient, recipient: string, relays: string[], signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
   const filter = { kinds: [9735], "#p": [recipient], limit: 1 };
+  const local = new AbortController();
+  let settled = false;
   return new Promise((resolve) => {
+    const finish = (result: boolean) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      local.abort();
+      resolve(result);
+    };
+    const onAbort = () => finish(false);
+    signal.addEventListener("abort", onAbort, { once: true });
     const asked = relays.map(async (relay) => {
-      if (await client.collect([relay], filter, () => {}, { timeoutMs: INBOX_TIMEOUT_MS, signal })) resolve(true);
+      if (await client.collect([relay], filter, () => {}, { timeoutMs: INBOX_TIMEOUT_MS, signal: local.signal })) {
+        if (!signal.aborted) finish(true);
+      }
     });
-    void Promise.all(asked).then(() => resolve(false));
+    void Promise.all(asked).then(() => finish(false));
   });
 }

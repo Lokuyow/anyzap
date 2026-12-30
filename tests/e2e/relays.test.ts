@@ -717,7 +717,7 @@ test("doesn't try the recipient's relays when the page names its own", async () 
   assert.deepEqual(probed(w), []);
 });
 
-test("doesn't try the recipient's relays while only the list is shown", { todo: "issue #54, step 2" }, async () => {
+test("doesn't try the recipient's relays while only the list is shown", async () => {
   const w = world([LIST], { [IN]: { events: [zap(42_000)] } });
   const page = await w.page(browser, button('data-anyzap-view="list"'));
   await page.locator("#open").click();
@@ -731,7 +731,7 @@ test("doesn't try the recipient's relays while only the list is shown", { todo: 
   await page.context().close();
 });
 
-test("tries the recipient's relays once when a newer list leaves them as they were", { todo: "issue #54, step 2" }, async () => {
+test("tries the recipient's relays once when a newer list leaves them as they were", async () => {
   const newer = relayList([["r", IN, "read"], ["r", BOTH], ["r", "wss://out2.test", "write"]], 2000);
   const w = world([LIST], {
     [SLOW_PROFILES]: { events: [newer], delayMs: 500 },
