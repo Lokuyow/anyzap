@@ -379,8 +379,9 @@ export class ZapDialog implements ZapDialogHandle {
   #expect(pending: typeof this.#pending): void {
     this.#pending = pending;
     clearInterval(this.#refreshTimer);
-    if (pending) this.#isListening = true;
-    this.#feed.expectFrom(pending?.recipient);
+    this.#refreshTimer = undefined;
+    this.#isListening = Boolean(pending) || this.#listStarted;
+    this.#feed.expectFrom(pending?.recipient, { keepListening: this.#listStarted });
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
   }
 

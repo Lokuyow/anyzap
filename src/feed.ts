@@ -1,7 +1,7 @@
 import { PAGE_SIZE, RELAY_TIMEOUT_MS, STRAGGLER_MS } from "./config.ts";
 import type { RelayClient } from "./relay.ts";
 import type { Target } from "./target.ts";
-import type { NostrEvent } from "./types.ts";
+import type { Filter, NostrEvent } from "./types.ts";
 import { parseReceipt, type ZapReceipt } from "./zap.ts";
 
 /** The wallet's clock can be behind the visitor's, or the visitor's can be fast. */
@@ -71,6 +71,7 @@ export class ZapFeed {
   #completeUntil = Infinity;
   #hasStarted = false;
   #stopLive: (() => void) | undefined;
+  #listening = false;
   #recipient: string | undefined;
 
   constructor(
@@ -260,17 +261,26 @@ export class ZapFeed {
     return true;
   }
 
+  #liveFilter(): Filter | undefined {
+    return this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : this.#target?.receiptFilter;
+  }
+
   /** Starts listening for new receipts, or starts over on fresh connections. */
   listen({ reconnect = false, since }: { reconnect?: boolean; since?: number } = {}): void {
     if (this.#abort.signal.aborted) return;
+    this.#listening = true;
     if (!this.#target) {
-      void this.#ready.then(() => this.listen({ reconnect, since })).catch(() => {});
+      void this.#ready
+        .then(() => {
+          if (this.#listening) this.listen({ reconnect, since });
+        })
+        .catch(() => {});
       return;
     }
     this.#stopLive?.();
     // A phone that went to a wallet app and back can hold connections that look open but are dead.
     if (reconnect && !this.#sources.some(({ loading }) => loading)) this.#client.disconnect(this.#relays);
-    const filter = this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : this.#target.receiptFilter;
+    const filter = this.#liveFilter()!;
     this.#stopLive = this.#client.subscribe(
       this.#relays,
       { ...filter, since: since ?? this.#openedAt - CLOCK_MARGIN_SECONDS },
@@ -282,15 +292,27 @@ export class ZapFeed {
    * While a payment is expected, listens to every receipt of the recipient. Then it is found even
    * if their wallet leaves out the "e" or "a" tag that relays need to match the target.
    */
-  expectFrom(recipient: string | undefined): void {
-    if (recipient === this.#recipient) return;
+  expectFrom(recipient: string | undefined, { keepListening = true } = {}): void {
+    const prevFilter = this.#liveFilter();
+    if (!recipient && !keepListening) {
+      this.#recipient = undefined;
+      this.#listening = false;
+      this.#stopLive?.();
+      this.#stopLive = undefined;
+      return;
+    }
+    if (recipient === this.#recipient && this.#listening) return;
     this.#recipient = recipient;
+    const nextFilter = this.#liveFilter();
+    if (this.#stopLive && prevFilter && nextFilter && sameFilter(prevFilter, nextFilter)) return;
     this.listen();
   }
 
   close(): void {
     this.#abort.abort();
+    this.#listening = false;
     this.#stopLive?.();
+    this.#stopLive = undefined;
   }
 
   #take(event: NostrEvent): boolean {
@@ -307,4 +329,20 @@ export class ZapFeed {
     this.#seen.add(payment);
     return true;
   }
+}
+
+function sameFilter(a: Filter, b: Filter): boolean {
+  const keysA = Object.keys(a).filter((key) => a[key as keyof Filter] !== undefined);
+  const keysB = Object.keys(b).filter((key) => b[key as keyof Filter] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => {
+    if (!Object.hasOwn(b, key)) return false;
+    const valA = a[key as keyof Filter];
+    const valB = b[key as keyof Filter];
+    if (valA === valB) return true;
+    if (!Array.isArray(valA) || !Array.isArray(valB) || valA.length !== valB.length) return false;
+    const sortedA = [...valA].sort();
+    const sortedB = [...valB].sort();
+    return sortedA.every((item, index) => item === sortedB[index]);
+  });
 }

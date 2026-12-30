@@ -193,3 +193,114 @@ test("says for two seconds after the last copy that the invoice is copied", asyn
   await page.getByText("Waiting for the payment...").waitFor();
   assert.equal(await copy.innerText(), label);
 });
+
+async function installSubscriptionTracker(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const origSend = WebSocket.prototype.send;
+    const watched = new WeakSet<WebSocket>();
+    const active = new Map<string, string>();
+    const events: Array<{ op: string; url: string; id: string }> = [];
+    WebSocket.prototype.send = function (data) {
+      if (!watched.has(this)) {
+        watched.add(this);
+        this.addEventListener("close", () => {
+          for (const key of [...active.keys()]) {
+            if (key.startsWith(`${this.url}|`)) active.delete(key);
+          }
+        });
+      }
+      if (typeof data === "string") {
+        try {
+          const parsed = JSON.parse(data);
+          if (Array.isArray(parsed)) {
+            const [op, id, ...filters] = parsed;
+            if (op === "REQ") {
+              active.set(`${this.url}|${id}`, JSON.stringify(filters));
+              events.push({ op, url: this.url, id });
+            } else if (op === "CLOSE") {
+              active.delete(`${this.url}|${id}`);
+              events.push({ op, url: this.url, id });
+            }
+          }
+        } catch {}
+      }
+      return origSend.call(this, data);
+    };
+    Object.assign(window, {
+      wsLog: {
+        activeCount: (prefix: string) => [...active.keys()].filter((k) => k.startsWith(prefix)).length,
+        reqs: (prefix: string) => events.filter((e) => e.op === "REQ" && e.url.startsWith(prefix)).length,
+        closes: (prefix: string) => events.filter((e) => e.op === "CLOSE" && e.url.startsWith(prefix)).length,
+        reset: () => {
+          events.length = 0;
+        },
+      },
+    });
+  });
+}
+
+test("closes the live subscription when going back from the invoice in default send view", async () => {
+  const sendButton = `<button id="open" data-anyzap-target="${npubEncode(alice.pubkey)}" data-anyzap-relays="${ONE}">Open</button>`;
+  const w = world();
+  const page = await w.page(browser, sendButton);
+  await installSubscriptionTracker(page);
+  await page.clock.install();
+  await page.click("#open");
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await makeInvoice(page);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.activeCount(r), ONE), 1);
+
+  await page.evaluate(() => (window as any).wsLog.reset());
+  await back(page);
+  await page.waitForTimeout(200);
+  assert.deepEqual(
+    await page.evaluate((r) => ({
+      reqs: (window as any).wsLog.reqs(r),
+      closes: (window as any).wsLog.closes(r),
+      active: (window as any).wsLog.activeCount(r),
+    }), ONE),
+    { reqs: 0, closes: 1, active: 0 },
+  );
+
+  await page.clock.runFor(30_000);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.reqs(r), ONE), 0);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.activeCount(r), ONE), 0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.reqs(r), ONE), 0);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.activeCount(r), ONE), 0);
+});
+
+test("skips redundant re-subscriptions for a profile target when opening an invoice and going back in list view", async () => {
+  const w = world();
+  const page = await w.page(browser, listButton);
+  await installSubscriptionTracker(page);
+  await page.clock.install();
+  await page.click("#open");
+  await page.locator(".footer .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate((r) => (window as any).wsLog.activeCount(r), ONE), 1);
+
+  await page.evaluate(() => (window as any).wsLog.reset());
+  await makeInvoice(page);
+  await page.waitForTimeout(100);
+  await back(page);
+  await page.waitForTimeout(200);
+  assert.deepEqual(
+    await page.evaluate((r) => ({
+      reqs: (window as any).wsLog.reqs(r),
+      closes: (window as any).wsLog.closes(r),
+      active: (window as any).wsLog.activeCount(r),
+    }), ONE),
+    { reqs: 0, closes: 0, active: 1 },
+  );
+});

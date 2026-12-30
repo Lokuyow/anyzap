@@ -282,3 +282,152 @@ test("waits for a slow relay while the page isn't full", async () => {
   assert.equal(await feed.loadMore(), "end");
   assert.equal(seen.length, 2);
 });
+
+test("expectFrom closes live subscription when keepListening is false and cancels pending listen", async () => {
+  const subs: Array<{ filter: import("../../src/types.ts").Filter; closed: number }> = [];
+  const { client: base } = fakeClient({});
+  const client = {
+    ...base,
+    subscribe(_urls: string[], filter: import("../../src/types.ts").Filter) {
+      const entry = { filter, closed: 0 };
+      subs.push(entry);
+      return () => {
+        entry.closed++;
+      };
+    },
+  };
+  const feed = new ZapFeed(client, target, ["wss://a.test"], () => {});
+  await target;
+
+  feed.expectFrom(alice.pubkey, { keepListening: false });
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0]!.closed, 0);
+
+  feed.expectFrom(undefined, { keepListening: false });
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0]!.closed, 1);
+
+  // Adding a relay while stopped must not re-open the live subscription.
+  feed.addRelays(["wss://b.test"]);
+  assert.equal(subs.length, 1);
+
+  // Requesting a payment again re-opens the live subscription.
+  feed.expectFrom(alice.pubkey, { keepListening: false });
+  assert.equal(subs.length, 2);
+  assert.equal(subs[1]!.closed, 0);
+  feed.close();
+  assert.equal(subs[1]!.closed, 1);
+
+  // Stopping before target resolves prevents the deferred listen from subscribing.
+  const pendingSubs: number[] = [];
+  let resolveTarget!: (value: import("../../src/target.ts").Target) => void;
+  const deferred = new Promise<import("../../src/target.ts").Target>((resolve) => (resolveTarget = resolve));
+  const deferredFeed = new ZapFeed(
+    { ...base, subscribe: () => (pendingSubs.push(1), () => {}) },
+    deferred,
+    ["wss://a.test"],
+    () => {},
+  );
+  deferredFeed.listen();
+  deferredFeed.expectFrom(undefined, { keepListening: false });
+  resolveTarget(await target);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(pendingSubs.length, 0);
+});
+
+test("expectFrom skips redundant re-subscription for matching profile filters and re-subscribes when filter differs", async () => {
+  const { naddrEncode, noteEncode } = await import("nostr-tools/nip19");
+  const bob = person();
+  const track = () => {
+    const subs: Array<{ filter: import("../../src/types.ts").Filter; closed: number }> = [];
+    const { client: base } = fakeClient({});
+    const client = {
+      ...base,
+      subscribe(_urls: string[], filter: import("../../src/types.ts").Filter) {
+        const entry = { filter, closed: 0 };
+        subs.push(entry);
+        return () => {
+          entry.closed++;
+        };
+      },
+    };
+    return { client, subs };
+  };
+
+  // Profile target: matching recipient skips CLOSE + REQ both ways.
+  {
+    const { client, subs } = track();
+    const feed = new ZapFeed(client, target, ["wss://a.test"], () => {});
+    await target;
+    feed.listen();
+    assert.equal(subs.length, 1);
+
+    feed.expectFrom(alice.pubkey, { keepListening: true });
+    assert.equal(subs.length, 1);
+    assert.equal(subs[0]!.closed, 0);
+
+    feed.expectFrom(undefined, { keepListening: true });
+    assert.equal(subs.length, 1);
+    assert.equal(subs[0]!.closed, 0);
+
+    // A different recipient still widens and narrows back.
+    feed.expectFrom(bob.pubkey, { keepListening: true });
+    assert.equal(subs.length, 2);
+    assert.equal(subs[0]!.closed, 1);
+    assert.deepEqual(subs[1]!.filter["#p"], [bob.pubkey]);
+
+    feed.expectFrom(undefined, { keepListening: true });
+    assert.equal(subs.length, 3);
+    assert.equal(subs[1]!.closed, 1);
+    assert.deepEqual(subs[2]!.filter["#p"], [alice.pubkey]);
+    feed.close();
+  }
+
+  // Event target: widens to #p on invoice and narrows back to #e afterwards.
+  {
+    const eventId = "a".repeat(64);
+    const eventTarget = parseTarget(noteEncode(eventId));
+    const { client, subs } = track();
+    const feed = new ZapFeed(client, Promise.resolve(eventTarget), ["wss://a.test"], () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    feed.listen();
+    assert.equal(subs.length, 1);
+    assert.deepEqual(subs[0]!.filter["#e"], [eventId]);
+
+    feed.expectFrom(alice.pubkey, { keepListening: true });
+    assert.equal(subs.length, 2);
+    assert.equal(subs[0]!.closed, 1);
+    assert.deepEqual(subs[1]!.filter["#p"], [alice.pubkey]);
+    assert.equal(subs[1]!.filter["#e"], undefined);
+
+    feed.expectFrom(undefined, { keepListening: true });
+    assert.equal(subs.length, 3);
+    assert.equal(subs[1]!.closed, 1);
+    assert.deepEqual(subs[2]!.filter["#e"], [eventId]);
+    assert.equal(subs[2]!.filter["#p"], undefined);
+    feed.close();
+  }
+
+  // Addressable article target: widens to #p and narrows back to #a.
+  {
+    const address = `30023:${alice.pubkey}:hello`;
+    const addrTarget = parseTarget(naddrEncode({ kind: 30023, pubkey: alice.pubkey, identifier: "hello" }));
+    const { client, subs } = track();
+    const feed = new ZapFeed(client, Promise.resolve(addrTarget), ["wss://a.test"], () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    feed.listen();
+    assert.equal(subs.length, 1);
+    assert.deepEqual(subs[0]!.filter["#a"], [address]);
+
+    feed.expectFrom(alice.pubkey, { keepListening: true });
+    assert.equal(subs.length, 2);
+    assert.equal(subs[0]!.closed, 1);
+    assert.deepEqual(subs[1]!.filter["#p"], [alice.pubkey]);
+
+    feed.expectFrom(undefined, { keepListening: true });
+    assert.equal(subs.length, 3);
+    assert.equal(subs[1]!.closed, 1);
+    assert.deepEqual(subs[2]!.filter["#a"], [address]);
+    feed.close();
+  }
+});
