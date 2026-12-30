@@ -12,6 +12,7 @@ export class PageRow implements ReceivedView {
   readonly #context: CardContext;
   readonly #chips = new Map<string, HTMLElement>();
   readonly #said: HTMLElement;
+  #shownIds: string[] = [];
 
   constructor(context: CardContext, onOpen: () => void) {
     this.#context = context;
@@ -20,12 +21,14 @@ export class PageRow implements ReceivedView {
   }
 
   update({ verified }: Received): void {
-    const content = [...verified.slice(0, this.limit).map((receipt) => this.#chip(receipt)), this.#said];
+    const next = verified.slice(0, this.limit);
     // Most updates bring nothing that the row shows, and then its nodes stay where they are.
     const isShown =
-      content.length === this.element.children.length &&
-      content.every((node, index) => node === this.element.children[index]);
-    if (!isShown) this.element.replaceChildren(...content);
+      next.length === this.#shownIds.length && next.every((receipt, index) => receipt.id === this.#shownIds[index]);
+    if (!isShown) {
+      this.#shownIds = next.map(({ id }) => id);
+      this.element.replaceChildren(...next.map((receipt) => this.#chip(receipt)), this.#said);
+    }
     this.element.hidden = verified.length === 0;
   }
 

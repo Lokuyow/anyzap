@@ -138,6 +138,8 @@ class Widget {
   #hasCachedView = false;
   #pendingDoneState: "more" | "end" | undefined;
   readonly #receipts: ZapReceipt[] = [];
+  readonly #seen = new Set<string>();
+  #renderQueued = false;
   /** Undefined until it is known, and null if it can't be found out. */
   #payee: Payee | null | undefined;
   #onPayee: () => void = () => {};
@@ -261,7 +263,9 @@ class Widget {
     const cached = this.#feedKey ? cache.getFeed(this.#feedKey, FEED_STALE_TTL_MS) : undefined;
 
     if (cached) {
-      this.#receipts.push(...cached.receipts, ...(cached.shown ?? []));
+      for (const receipt of [...cached.receipts, ...(cached.shown ?? [])]) {
+        if (this.#markSeen(receipt)) this.#receipts.push(receipt);
+      }
       this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
       const cachedRecipient =
         recipient ?? cached.recipient ?? (parsed && parsed.type !== "event" ? parsed.pubkey : undefined);
@@ -415,15 +419,34 @@ class Widget {
     this.#render();
   }
 
+  #markSeen(receipt: ZapReceipt): boolean {
+    const payment = `${receipt.signer} ${receipt.invoice}`;
+    if (this.#seen.has(receipt.id) || this.#seen.has(payment)) return false;
+    this.#seen.add(receipt.id);
+    this.#seen.add(payment);
+    return true;
+  }
+
   #add(receipt: ZapReceipt): void {
     // A cached receipt and a new one can be for the same payment.
-    const isKnown = ({ id, signer, invoice }: ZapReceipt) =>
-      id === receipt.id || (signer === receipt.signer && invoice === receipt.invoice);
-    if (this.#abort.signal.aborted || this.#receipts.some(isKnown)) return;
-    this.#receipts.push(receipt);
-    this.#receipts.sort((a, b) => b.createdAt - a.createdAt);
+    if (this.#abort.signal.aborted || !this.#markSeen(receipt)) return;
+    const last = this.#receipts.at(-1);
+    if (!last || last.createdAt >= receipt.createdAt) {
+      this.#receipts.push(receipt);
+    } else {
+      const index = this.#receipts.findIndex((item) => item.createdAt < receipt.createdAt);
+      this.#receipts.splice(index, 0, receipt);
+    }
     if (this.#feedKey) sharedStores().cache.addReceipt(this.#feedKey, receipt);
-    this.#render();
+    this.#scheduleRender();
+  }
+
+  #scheduleRender(): void {
+    if (this.#renderQueued || this.#abort.signal.aborted) return;
+    this.#renderQueued = true;
+    queueMicrotask(() => {
+      if (this.#renderQueued && !this.#abort.signal.aborted) this.#render();
+    });
   }
 
   /**
@@ -436,6 +459,7 @@ class Widget {
   }
 
   #render(): void {
+    this.#renderQueued = false;
     const verified = this.#verified;
     if (!this.#hasSettled) {
       // Show the first ones together, so that the page moves once and not with every relay.

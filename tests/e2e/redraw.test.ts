@@ -123,3 +123,79 @@ test("reads the recipient's relays that turn up while the last page is on its wa
     await page.context().close();
   }
 });
+
+test("the list leaves the unverified message in place when more unverified Zaps arrive", async () => {
+  const TWO = "wss://two.test";
+  const newest = zap(9999, { wallet: person(), created_at: now() - 500 });
+  const extra = [newest, ...zaps(9, 6000, { wallet: person() })];
+  const w = new World(wallet, {
+    // Profiles live on ONE too so Recipient resolves right away while TWO is delayed.
+    [ONE]: { events: [...zaps(70, 1000, { wallet: person() }), ...profiles()] },
+    [TWO]: { events: extra, delayMs: 6500 },
+    "wss://purplepag.es": { events: profiles() },
+  });
+  const page = await w.page(browser, element().replace(ONE, `${ONE},${TWO}`));
+  await page.locator("any-zap").getByText("No Zaps could be verified yet.").waitFor();
+  await watchChildren(page, ".message");
+
+  // Confirm TWO's delayed batch actually arrived and was processed before asserting 0 mutations.
+  await page.waitForFunction((id) => localStorage.getItem("anyzap:v2:feeds")?.includes(id) ?? false, newest.id);
+  await page.waitForTimeout(150);
+  assert.equal(await changes(page), 0);
+});
+
+test("the list keeps existing cards and box untouched when older or unverified Zaps arrive", async () => {
+  const TWO = "wss://two.test";
+  const unverifiedNewest = zap(8888, { wallet: person(), created_at: now() - 500 });
+  const extra = [...zaps(5, 5000), unverifiedNewest, ...zaps(4, 6000, { wallet: person() })];
+  const w = new World(wallet, {
+    [ONE]: { events: [...zaps(5, 1000), ...profiles()] },
+    [TWO]: { events: extra, delayMs: 2500 },
+    "wss://purplepag.es": { events: profiles() },
+  });
+  const page = await w.page(browser, element().replace(ONE, `${ONE},${TWO}`));
+  const cards = page.locator("any-zap .card");
+  await cards.nth(4).waitFor();
+
+  await page.evaluate(() => {
+    const root = document.querySelector("any-zap")!.shadowRoot!;
+    const list = root.querySelector(".cards")!;
+    const box = root.querySelector(".cards + div")!;
+    const savedCards = [...list.querySelectorAll(".card")];
+    const watched = { cardsMutations: 0, boxMutations: 0, boxReplaceChildren: 0, savedCards };
+    new MutationObserver((records) => (watched.cardsMutations += records.length)).observe(list, { childList: true });
+    new MutationObserver((records) => (watched.boxMutations += records.length)).observe(box, { childList: true });
+    const origReplace = box.replaceChildren.bind(box);
+    box.replaceChildren = (...args: (Node | string)[]) => {
+      watched.boxReplaceChildren++;
+      return origReplace(...args);
+    };
+    Object.assign(window, { watched });
+  });
+
+  await page.waitForFunction((id) => localStorage.getItem("anyzap:v2:feeds")?.includes(id) ?? false, unverifiedNewest.id);
+  await page.waitForTimeout(150);
+
+  const result = await page.evaluate(() => {
+    const { cardsMutations, boxMutations, boxReplaceChildren, savedCards } = (
+      window as unknown as {
+        watched: { cardsMutations: number; boxMutations: number; boxReplaceChildren: number; savedCards: Element[] };
+      }
+    ).watched;
+    const currentCards = [...document.querySelector("any-zap")!.shadowRoot!.querySelectorAll(".card")];
+    return {
+      cardsMutations,
+      boxMutations,
+      boxReplaceChildren,
+      count: currentCards.length,
+      sameNodes: savedCards.length === currentCards.length && savedCards.every((node, i) => node === currentCards[i]),
+    };
+  });
+  assert.deepEqual(result, {
+    cardsMutations: 0,
+    boxMutations: 0,
+    boxReplaceChildren: 0,
+    count: 5,
+    sameNodes: true,
+  });
+});
