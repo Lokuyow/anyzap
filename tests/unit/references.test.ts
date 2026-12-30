@@ -4,12 +4,15 @@ import { decode } from "nostr-tools/nip19";
 import { PersistentCache, type StorageLike } from "../../src/cache.ts";
 import { PROFILE_CACHE_TTL_MS } from "../../src/config.ts";
 import { type Reference, ReferenceLoader, referenceUrl } from "../../src/references.ts";
+import type { RelayClient } from "../../src/relay.ts";
 import type { NostrEvent } from "../../src/types.ts";
 import { person, sign } from "../fixtures.ts";
 import { type FakeRelay, fakeClient } from "./fake-client.ts";
 
 const FAST = "wss://fast.example.com";
 const SLOW = "wss://slow.example.com";
+/** Never answers within a test. */
+const silent: FakeRelay = { events: [], delayMs: 60_000 };
 
 const wait = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -34,15 +37,25 @@ function memoryStorage(): StorageLike & { writes: number } {
 
 function setup(relays: Record<string, FakeRelay>, urls = Object.keys(relays), storage = memoryStorage()) {
   const { client, requests } = fakeClient(relays);
+  // Each call of collect: whether it has ended, and whether it was told to stop.
+  const collects: Array<{ done: boolean; signal?: AbortSignal }> = [];
+  const recording: RelayClient = {
+    ...client,
+    collect(urls, filter, onEvent, options) {
+      const call = { done: false, signal: options.signal };
+      collects.push(call);
+      return client.collect(urls, filter, onEvent, options).finally(() => (call.done = true));
+    },
+  };
   const abort = new AbortController();
   const cache = new PersistentCache(storage);
-  const loader = new ReferenceLoader(client, urls, abort.signal, cache);
+  const loader = new ReferenceLoader(recording, urls, abort.signal, cache);
   const watch = (key: string) => {
     const seen: Reference[] = [];
     loader.watch(key, (reference) => seen.push(reference));
     return seen;
   };
-  return { loader, requests, abort, cache, storage, watch };
+  return { loader, requests, collects, abort, cache, storage, watch };
 }
 
 const texts = (seen: Reference[]) => seen.map(({ text }) => text);
@@ -220,153 +233,61 @@ test("names a channel, and falls back to the kind when there is no text", async 
   assert.deepEqual(seen.map(texts), [["Channel"], ["null"], ["kind 1"]]);
 });
 
-test("aborts slow relay collect as soon as all requested ids arrive", async () => {
+const ended = (collects: Array<{ done: boolean }>) => collects.map(({ done }) => done);
+
+test("stops waiting for slow relays once every id has arrived", async () => {
   const events = [post("one"), post("two")];
-  const abort = new AbortController();
-  let signal: AbortSignal | undefined;
-  let settledMs = Infinity;
-  let slowTimer: ReturnType<typeof setTimeout> | undefined;
-  let fastTimer: ReturnType<typeof setTimeout> | undefined;
-  const seen: [Reference[], Reference[]] = [[], []];
-  let finished!: () => void;
-  const done = new Promise<void>((resolve) => {
-    finished = resolve;
-  });
-  const loader = new ReferenceLoader(
-    {
-      collect: (urls, _filter, onEvent, options) => {
-        signal = options?.signal;
-        const started = performance.now();
-        return new Promise<boolean>((finish) => {
-          const settle = (value: boolean) => {
-            clearTimeout(fastTimer);
-            clearTimeout(slowTimer);
-            settledMs = performance.now() - started;
-            finish(value);
-            finished();
-          };
-          options?.signal?.addEventListener("abort", () => settle(true), { once: true });
-          if (urls.includes(FAST)) {
-            fastTimer = setTimeout(() => {
-              events.forEach(onEvent);
-              options?.onAnswer?.(FAST);
-            }, 10);
-          }
-          if (urls.includes(SLOW)) {
-            slowTimer = setTimeout(() => settle(true), 800);
-          }
-        });
-      },
-      subscribe: () => () => {},
-      disconnect: () => {},
-    },
-    [FAST, SLOW],
-    abort.signal,
-  );
-  events.forEach((event, index) => loader.watch(event.id, (ref) => seen[index]!.push(ref)));
-  await done;
+  const { watch, collects, abort } = setup({ [FAST]: { events }, [SLOW]: silent });
+  const seen = events.map((event) => watch(event.id));
+  await wait();
   assert.deepEqual(seen.map(texts), [["one"], ["two"]]);
-  assert.equal(signal?.aborted, true);
+  assert.deepEqual(ended(collects), [true]);
   assert.equal(abort.signal.aborted, false);
-  assert.ok(settledMs < 250, `expected slow relay collect to abort in <250ms, got ${settledMs.toFixed(1)}ms`);
 });
 
-test("aborts overlapping ids requests across addRelays once all ids are known", async () => {
+test("stops every request for ids once they are all known, whichever one found them", async () => {
   const [first, second] = [post("first"), post("second")];
-  const abort = new AbortController();
-  const signals: Array<AbortSignal | undefined> = [];
-  const settled: Array<Promise<number>> = [];
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
-  const seen: [Reference[], Reference[]] = [[], []];
-  const loader = new ReferenceLoader(
+  const { watch, loader, collects } = setup(
     {
-      collect: (urls, _filter, onEvent, options) => {
-        signals.push(options?.signal);
-        const started = performance.now();
-        const promise = new Promise<number>((finish) => {
-          const hangTimer = setTimeout(() => finish(performance.now() - started), 2000);
-          timers.push(hangTimer);
-          options?.signal?.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(hangTimer);
-              finish(performance.now() - started);
-            },
-            { once: true },
-          );
-          if (urls.includes(FAST)) {
-            timers.push(setTimeout(() => onEvent(first), 50));
-          }
-          if (urls.includes(SLOW)) {
-            timers.push(setTimeout(() => onEvent(second), 20));
-          }
-        });
-        settled.push(promise);
-        return promise.then(() => true);
-      },
-      subscribe: () => () => {},
-      disconnect: () => {},
+      [FAST]: { events: [first] },
+      "wss://hang.example.com": silent,
+      [SLOW]: { events: [second] },
+      "wss://hang2.example.com": silent,
     },
-    [FAST, "wss://hang1.example.com"],
-    abort.signal,
+    [FAST, "wss://hang.example.com"],
   );
-  loader.watch(first.id, (ref) => seen[0].push(ref));
-  loader.watch(second.id, (ref) => seen[1].push(ref));
-  await wait(120);
+  const seen = [watch(first.id), watch(second.id)];
+  await wait();
+  assert.deepEqual(ended(collects), [false]);
   loader.addRelays([SLOW, "wss://hang2.example.com"]);
-  const durations = await Promise.all(settled);
-  timers.forEach(clearTimeout);
-  assert.equal(signals.length, 2);
-  assert.equal(signals[0]?.aborted, true);
-  assert.equal(signals[1]?.aborted, true);
-  assert.equal(abort.signal.aborted, false);
+  await wait();
   assert.deepEqual(seen.map(texts), [["first"], ["second"]]);
-  for (const ms of durations) {
-    assert.ok(ms < 500, `expected overlapping request to abort before hanging timeout, got ${ms.toFixed(1)}ms`);
-  }
+  assert.deepEqual(ended(collects), [true, true]);
 });
 
-test("does not abort addressable requests early when a fast relay answers", async () => {
+test("still waits for a newer article after every id has arrived", async () => {
   const author = person();
-  const older = article(author, "x", "first", 1000);
-  const newer = article(author, "x", "second", 2000);
-  const abort = new AbortController();
-  let signal: AbortSignal | undefined;
-  let abortedAfterFast = false;
-  const seen: Reference[] = [];
-  let finished!: () => void;
-  const done = new Promise<void>((resolve) => {
-    finished = resolve;
+  const event = post("post");
+  const versions = [article(author, "x", "first", 1000), article(author, "x", "second", 2000)];
+  const { watch, collects } = setup({
+    [FAST]: { events: [event, versions[0]!] },
+    [SLOW]: { events: [versions[1]!], delayMs: 400 },
   });
-  const loader = new ReferenceLoader(
-    {
-      collect: (_urls, _filter, onEvent, options) => {
-        signal = options?.signal;
-        return new Promise<boolean>((resolve) => {
-          setTimeout(() => {
-            onEvent(older);
-            options?.onAnswer?.(FAST);
-            abortedAfterFast = Boolean(options?.signal?.aborted);
-          }, 10);
-          setTimeout(() => {
-            onEvent(newer);
-            options?.onAnswer?.(SLOW);
-            resolve(true);
-            finished();
-          }, 80);
-        });
-      },
-      subscribe: () => () => {},
-      disconnect: () => {},
-    },
-    [FAST, SLOW],
-    abort.signal,
-  );
-  loader.watch(addressOf(older), (ref) => seen.push(ref));
-  await done;
-  assert.equal(abortedAfterFast, false);
-  assert.equal(signal?.aborted, false);
-  assert.equal(abort.signal.aborted, false);
+  watch(event.id);
+  const seen = watch(addressOf(versions[0]!));
+  await wait();
+  assert.deepEqual(ended(collects), [true, false]);
+  await wait(400);
   assert.deepEqual(texts(seen), ["first", "second"]);
 });
 
+test("stops a running request for ids when the loader is stopped", async () => {
+  const { watch, collects, abort } = setup({ [SLOW]: silent });
+  watch("1".repeat(64));
+  await wait();
+  assert.deepEqual(ended(collects), [false]);
+  abort.abort();
+  await wait(0);
+  assert.equal(collects[0]!.signal!.aborted, true);
+  assert.deepEqual(ended(collects), [true]);
+});

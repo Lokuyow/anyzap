@@ -27,7 +27,8 @@ export class ReferenceLoader {
   readonly #cached = new Map<string, CachedReference>();
   readonly #listeners = new Map<string, Array<(reference: Reference) => void>>();
   readonly #queue = new Set<string>();
-  readonly #idRequests = new Set<{ ids: string[]; abort: AbortController }>();
+  /** The running requests for ids, each with what it asked for. */
+  readonly #idRequests = new Map<AbortController, string[]>();
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(client: RelayClient, relays: string[], signal: AbortSignal, cache?: PersistentCache) {
@@ -35,7 +36,14 @@ export class ReferenceLoader {
     this.#cache = cache;
     this.#relays = relays;
     this.#signal = signal;
-    signal.addEventListener("abort", () => clearTimeout(this.#timer), { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(this.#timer);
+        for (const request of this.#idRequests.keys()) request.abort();
+      },
+      { once: true },
+    );
   }
 
   /** `key` is an event id or an address ("30023:<pubkey>:<d>"). */
@@ -85,23 +93,10 @@ export class ReferenceLoader {
   }
 
   #request(keys: string[], relays: string[]): void {
-    const ids = keys.filter((key) => /^[0-9a-f]{64}$/.test(key) && !this.#newest.has(key) && !this.#cached.has(key));
-    if (ids.length > 0 && relays.length > 0 && !this.#signal.aborted) {
-      const local = new AbortController();
-      const stop = () => local.abort();
-      this.#signal.addEventListener("abort", stop, { once: true });
-      const pending = { ids, abort: local };
-      this.#idRequests.add(pending);
-      void this.#client
-        .collect(relays, { ids }, (event) => this.#offer(event.id, event), {
-          timeoutMs: RELAY_TIMEOUT_MS,
-          signal: local.signal,
-        })
-        .finally(() => {
-          this.#idRequests.delete(pending);
-          this.#signal.removeEventListener("abort", stop);
-        });
-    }
+    const options = { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#signal };
+
+    const ids = keys.filter((key) => /^[0-9a-f]{64}$/.test(key));
+    if (ids.length > 0) this.#requestIds(ids, relays);
 
     const addresses = keys.map((key) => key.match(/^(\d+):([0-9a-f]{64}):(.*)$/s)).filter((match) => match !== null);
     if (addresses.length > 0) {
@@ -110,7 +105,26 @@ export class ReferenceLoader {
       const filter = { kinds: column(1).map(Number), authors: column(2), "#d": column(3) };
       const offer = (event: NostrEvent) =>
         this.#offer(`${event.kind}:${event.pubkey}:${tagValue(event, "d") ?? ""}`, event);
-      void this.#client.collect(relays, filter, offer, { timeoutMs: RELAY_TIMEOUT_MS, signal: this.#signal });
+      void this.#client.collect(relays, filter, offer, options);
+    }
+  }
+
+  /**
+   * An id names one event that never changes, so a request for ids ends once all of them are known, whichever
+   * request found them. An address can have a newer version elsewhere, so those requests wait for every relay.
+   */
+  #requestIds(ids: string[], relays: string[]): void {
+    const request = new AbortController();
+    this.#idRequests.set(request, ids);
+    const options = { timeoutMs: RELAY_TIMEOUT_MS, signal: request.signal };
+    void this.#client
+      .collect(relays, { ids }, (event) => this.#offer(event.id, event), options)
+      .finally(() => this.#idRequests.delete(request));
+  }
+
+  #endFulfilledIdRequests(): void {
+    for (const [request, ids] of this.#idRequests) {
+      if (ids.every((id) => this.#newest.has(id))) request.abort();
     }
   }
 
@@ -123,12 +137,7 @@ export class ReferenceLoader {
     if (!current && hit) current = { ...event, id: hit.id, created_at: hit.createdAt };
     if (!supersedes(event, current)) return;
     this.#newest.set(key, event);
-    for (const pending of [...this.#idRequests]) {
-      if (pending.ids.every((id) => this.#newest.has(id) || this.#cached.has(id))) {
-        this.#idRequests.delete(pending);
-        pending.abort.abort();
-      }
-    }
+    this.#endFulfilledIdRequests();
     const ref = toReference(event);
     this.#cache?.setReference(key, { ...ref, id: event.id, createdAt: event.created_at });
     for (const listener of this.#listeners.get(key) ?? []) listener(ref);
