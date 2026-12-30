@@ -493,3 +493,22 @@ test("a slower fast miss does not downgrade a fresh thorough miss", async () => 
   assert.equal(await store.load(alice.pubkey), false);
   assert.equal(requests.length, count);
 });
+
+test("a lookup that ends after a newer one changes neither the profile nor what is saved", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const alice = person();
+  const cache = new PersistentCache(undefined);
+  const events = [profileEvent(alice, { name: "old" }, 1000)];
+  const slowRelay = { events: [...events], delayMs: 500 };
+  const relays = { [fast]: { events }, [slow]: slowRelay };
+  const store = new ProfileStore(fakeClient(relays).client, cache);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  events.push(profileEvent(alice, { name: "new" }, 2000));
+  slowRelay.delayMs = 0;
+  await store.load(alice.pubkey, [], { force: true });
+  await first;
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  assert.equal(cache.getProfile(alice.pubkey)?.profile?.value.name, "new");
+  assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
+});
