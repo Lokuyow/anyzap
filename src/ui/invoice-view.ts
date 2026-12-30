@@ -116,7 +116,6 @@ export class InvoiceView {
     clearTimeout(this.#lateTimer);
     clearTimeout(this.#copyTimer);
     this.#lateTimer = undefined;
-    this.#copyTimer = undefined;
   }
 
   /**

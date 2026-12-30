@@ -175,6 +175,11 @@ export class World {
     }
   }
 
+  /** How many subscriptions a relay is still serving. */
+  subscriptions(relay: string): number {
+    return [...this.#open].filter(({ url }) => url === relay).length;
+  }
+
   /** Which relays were asked for profiles or relay lists, of those that answer. */
   get askedForProfiles(): string[] {
     const isForProfiles = ({ kinds }: Filter) => kinds?.some((kind) => kind === 0 || kind === 10002);

@@ -90,7 +90,6 @@ export class ZapDialog implements ZapDialogHandle {
   readonly #cached: CachedFeed | undefined;
   /** Some relays have more than what is cached. */
   #hasUnreadRelays: boolean;
-  #isListening = false;
 
   constructor(options: ZapDialogOptions, { place = document.body, onReceipt }: DialogContext = {}) {
     const recipient = (this.#explicitRecipient = options.to ? parseNpub(options.to) : undefined);
@@ -317,7 +316,7 @@ export class ZapDialog implements ZapDialogHandle {
       () => {
         if (document.visibilityState === "hidden") leftAt = Date.now();
         // A quick look at another tab doesn't cut connections, so don't disturb what is loading.
-        else if (this.#isListening) this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
+        else if (this.#feed.isListening) this.#feed.listen({ reconnect: Date.now() - leftAt > RECONNECT_AFTER_MS });
       },
       { signal },
     );
@@ -356,8 +355,7 @@ export class ZapDialog implements ZapDialogHandle {
     for (const receipt of cached?.receipts ?? []) this.#list.add(receipt);
     const isRead = cached && !this.#hasUnreadRelays && (cached.isDone || cached.receipts.length > 0);
     this.#list.start(isRead ? { seeded: true, isDone: cached.isDone } : undefined);
-    if (!this.#isListening) {
-      this.#isListening = true;
+    if (!this.#feed.isListening) {
       this.#feed.listen(cached ? { since: Math.floor(cached.cachedAt / 1000) - CLOCK_MARGIN_SECONDS } : undefined);
     }
   }
@@ -379,9 +377,9 @@ export class ZapDialog implements ZapDialogHandle {
   #expect(pending: typeof this.#pending): void {
     this.#pending = pending;
     clearInterval(this.#refreshTimer);
-    this.#refreshTimer = undefined;
-    this.#isListening = Boolean(pending) || this.#listStarted;
-    this.#feed.expectFrom(pending?.recipient, { keepListening: this.#listStarted });
+    // Before the list is shown, the receipt of the invoice is all there is to listen for.
+    if (pending || this.#listStarted) this.#feed.expectFrom(pending?.recipient);
+    else this.#feed.stopListening();
     if (pending) this.#refreshTimer = setInterval(() => this.#feed.listen(), PAYMENT_REFRESH_MS);
   }
 

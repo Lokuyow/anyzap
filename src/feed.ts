@@ -71,7 +71,8 @@ export class ZapFeed {
   #completeUntil = Infinity;
   #hasStarted = false;
   #stopLive: (() => void) | undefined;
-  #listening = false;
+  /** Set from the call of `listen` on, which can be before there is a subscription. */
+  #isListening = false;
   #recipient: string | undefined;
 
   constructor(
@@ -261,18 +262,22 @@ export class ZapFeed {
     return true;
   }
 
-  #liveFilter(): Filter | undefined {
-    return this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : this.#target?.receiptFilter;
+  #liveFilter(target: Target): Filter {
+    return this.#recipient ? { kinds: [9735], "#p": [this.#recipient] } : target.receiptFilter;
+  }
+
+  get isListening(): boolean {
+    return this.#isListening;
   }
 
   /** Starts listening for new receipts, or starts over on fresh connections. */
   listen({ reconnect = false, since }: { reconnect?: boolean; since?: number } = {}): void {
     if (this.#abort.signal.aborted) return;
-    this.#listening = true;
+    this.#isListening = true;
     if (!this.#target) {
       void this.#ready
         .then(() => {
-          if (this.#listening) this.listen({ reconnect, since });
+          if (this.#isListening) this.listen({ reconnect, since });
         })
         .catch(() => {});
       return;
@@ -280,7 +285,7 @@ export class ZapFeed {
     this.#stopLive?.();
     // A phone that went to a wallet app and back can hold connections that look open but are dead.
     if (reconnect && !this.#sources.some(({ loading }) => loading)) this.#client.disconnect(this.#relays);
-    const filter = this.#liveFilter()!;
+    const filter = this.#liveFilter(this.#target);
     this.#stopLive = this.#client.subscribe(
       this.#relays,
       { ...filter, since: since ?? this.#openedAt - CLOCK_MARGIN_SECONDS },
@@ -292,27 +297,27 @@ export class ZapFeed {
    * While a payment is expected, listens to every receipt of the recipient. Then it is found even
    * if their wallet leaves out the "e" or "a" tag that relays need to match the target.
    */
-  expectFrom(recipient: string | undefined, { keepListening = true } = {}): void {
-    const prevFilter = this.#liveFilter();
-    if (!recipient && !keepListening) {
-      this.#recipient = undefined;
-      this.#listening = false;
-      this.#stopLive?.();
-      this.#stopLive = undefined;
-      return;
-    }
-    if (recipient === this.#recipient && this.#listening) return;
+  expectFrom(recipient: string | undefined): void {
+    if (recipient === this.#recipient) return;
+    const target = this.#target;
+    const before = target && this.#liveFilter(target);
     this.#recipient = recipient;
-    const nextFilter = this.#liveFilter();
-    if (this.#stopLive && prevFilter && nextFilter && sameFilter(prevFilter, nextFilter)) return;
+    // For a profile both filters can be the same, and then the running subscription stays.
+    if (this.#stopLive && sameFilter(before!, this.#liveFilter(target!))) return;
     this.listen();
+  }
+
+  /** Ends the live subscription, and whatever was expected with it, until `listen` or `expectFrom`. */
+  stopListening(): void {
+    this.#recipient = undefined;
+    this.#isListening = false;
+    this.#stopLive?.();
+    this.#stopLive = undefined;
   }
 
   close(): void {
     this.#abort.abort();
-    this.#listening = false;
-    this.#stopLive?.();
-    this.#stopLive = undefined;
+    this.stopListening();
   }
 
   #take(event: NostrEvent): boolean {
@@ -331,18 +336,13 @@ export class ZapFeed {
   }
 }
 
+/** Whether two filters ask for the same, in whatever order. */
 function sameFilter(a: Filter, b: Filter): boolean {
-  const keysA = Object.keys(a).filter((key) => a[key as keyof Filter] !== undefined);
-  const keysB = Object.keys(b).filter((key) => b[key as keyof Filter] !== undefined);
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((key) => {
-    if (!Object.hasOwn(b, key)) return false;
-    const valA = a[key as keyof Filter];
-    const valB = b[key as keyof Filter];
-    if (valA === valB) return true;
-    if (!Array.isArray(valA) || !Array.isArray(valB) || valA.length !== valB.length) return false;
-    const sortedA = [...valA].sort();
-    const sortedB = [...valB].sort();
-    return sortedA.every((item, index) => item === sortedB[index]);
-  });
+  const spell = (filter: Filter) =>
+    JSON.stringify(
+      Object.entries(filter)
+        .sort()
+        .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort() : value]),
+    );
+  return spell(a) === spell(b);
 }
