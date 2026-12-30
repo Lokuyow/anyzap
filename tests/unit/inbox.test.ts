@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_RELAYS, INBOX_TIMEOUT_MS } from "../../src/config.ts";
+import { receiptRelays } from "../../src/inbox.ts";
+import type { RelayClient } from "../../src/relay.ts";
+
+const RECIPIENT = "a".repeat(64);
+const [FIRST_DEFAULT, SECOND_DEFAULT] = DEFAULT_RELAYS as [string, string];
+const A = "wss://a.test";
+const B = "wss://b.test";
+
+/** A client whose probes stay open until the test says how each relay answered. */
+function probes() {
+  const asked: Array<{
+    relays: string[];
+    filter: unknown;
+    timeoutMs: number;
+    signal: AbortSignal | undefined;
+    answer: (answered: boolean) => void;
+  }> = [];
+  const client: RelayClient = {
+    collect: (relays, filter, _onEvent, { timeoutMs, signal }) =>
+      new Promise((answer) => asked.push({ relays, filter, timeoutMs, signal, answer })),
+    subscribe: () => () => {},
+    disconnect: () => {},
+  };
+  return { client, asked };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Runs a probe of `inbox` in which each relay answers as `answers` says. */
+async function choose(inbox: string[], answers: boolean[]): Promise<string[]> {
+  const { client, asked } = probes();
+  const result = receiptRelays(client, RECIPIENT, inbox, new AbortController().signal);
+  answers.forEach((answered, index) => asked[index]!.answer(answered));
+  return result;
+}
+
+test("takes the usual relays without asking anyone when the inbox is empty", async () => {
+  const { client, asked } = probes();
+  assert.deepEqual(await receiptRelays(client, RECIPIENT, [], new AbortController().signal), DEFAULT_RELAYS);
+  assert.equal(asked.length, 0);
+});
+
+test("asks each inbox relay on its own for one receipt of the recipient", () => {
+  const { client, asked } = probes();
+  const { signal } = new AbortController();
+  void receiptRelays(client, RECIPIENT, [A, B], signal);
+  assert.deepEqual(asked.map(({ relays }) => relays), [[A], [B]]);
+  for (const probe of asked) {
+    assert.deepEqual(probe.filter, { kinds: [9735], "#p": [RECIPIENT], limit: 1 });
+    assert.equal(probe.timeoutMs, INBOX_TIMEOUT_MS);
+  }
+});
+
+test("adds one usual relay to the inbox, unless the inbox already has one", async () => {
+  const inbox = [A, B];
+  assert.deepEqual(await choose(inbox, [true, true]), [A, B, FIRST_DEFAULT]);
+  // The list that came in stays as it was.
+  assert.deepEqual(inbox, [A, B]);
+  assert.deepEqual(await choose([A, SECOND_DEFAULT], [true, true]), [A, SECOND_DEFAULT]);
+  assert.deepEqual(await choose([FIRST_DEFAULT], [true]), [FIRST_DEFAULT]);
+});
+
+test("is content with one relay that answers, and keeps the silent ones in the list", async () => {
+  const { client, asked } = probes();
+  let chosen: string[] | undefined;
+  void receiptRelays(client, RECIPIENT, [A, B], new AbortController().signal).then((value) => (chosen = value));
+  asked[1]!.answer(true);
+  await settle();
+  // The other relay hasn't answered yet.
+  assert.deepEqual(chosen, [A, B, FIRST_DEFAULT]);
+});
+
+test("waits for the rest when the first relay fails", async () => {
+  const { client, asked } = probes();
+  let chosen: string[] | undefined;
+  void receiptRelays(client, RECIPIENT, [A, B], new AbortController().signal).then((value) => (chosen = value));
+  asked[0]!.answer(false);
+  await settle();
+  assert.equal(chosen, undefined);
+  asked[1]!.answer(true);
+  await settle();
+  assert.deepEqual(chosen, [A, B, FIRST_DEFAULT]);
+});
+
+test("takes the usual relays when none of the inbox relays answers", async () => {
+  assert.deepEqual(await choose([A, B], [false, false]), DEFAULT_RELAYS);
+});
+
+test("stops the probes when the dialog's signal aborts", () => {
+  const { client, asked } = probes();
+  const abort = new AbortController();
+  void receiptRelays(client, RECIPIENT, [A, B], abort.signal);
+  abort.abort();
+  assert.ok(asked.every(({ signal }) => signal?.aborted));
+});
+
+test("stops the other probes once one relay has answered", { todo: "issue #54, step 2" }, async () => {
+  const { client, asked } = probes();
+  const abort = new AbortController();
+  const result = receiptRelays(client, RECIPIENT, [A, B], abort.signal);
+  asked[0]!.answer(true);
+  assert.deepEqual(await result, [A, B, FIRST_DEFAULT]);
+  assert.equal(asked[1]!.signal?.aborted, true);
+  // Only the probes end. The signal is the whole dialog's.
+  assert.equal(abort.signal.aborted, false);
+});

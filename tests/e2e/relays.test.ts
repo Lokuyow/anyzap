@@ -663,3 +663,83 @@ test("shows the older Zaps of the row at once on the next visit, though only the
   await page.locator("any-zap .chip").nth(2).waitFor({ timeout: 2000 });
   assert.equal(await page.locator("any-zap .chip").count(), 3);
 });
+
+/** The relays that were asked whether they answer, before a receipt is requested there. */
+const probed = (w: World) =>
+  w.asked.filter(({ filters }) => filters.some((f) => f.kinds?.includes(9735) && f.limit === 1)).map(({ relay }) => relay);
+
+test("asks for the receipt where the recipient reads when the form is reached from the list", async () => {
+  const w = world([LIST], { [IN]: { events: [zap(42_000)] } });
+  const page = await w.page(browser, button('data-anyzap-view="list"'));
+  await page.locator("#open").click();
+  await page.locator(".dialog-list").getByText("42").waitFor();
+  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+});
+
+test("takes the relay list that arrived while only the list was shown", async () => {
+  const added = "wss://added.test";
+  const w = world([LIST], {
+    [SLOW_PROFILES]: { events: [relayList([["r", added, "read"]], 2000)], delayMs: 1000 },
+    [added]: { events: [zap(3_000)] },
+  });
+  const page = await w.page(browser, button('data-anyzap-view="list"'));
+  await page.locator("#open").click();
+  await page.locator(".dialog-list").getByText("3", { exact: true }).waitFor();
+  assert.deepEqual(await send(page, w), [added, DEFAULT]);
+});
+
+test("takes a newer relay list though the older one's relays are still silent", async () => {
+  const older = relayList([["r", IN, "read"]]);
+  const newer = relayList([["r", "wss://new.test", "read"]], 2000);
+  const w = world([older], {
+    [IN]: { events: [], silent: true },
+    [SLOW_PROFILES]: { events: [newer], delayMs: 500 },
+    "wss://new.test": { events: [] },
+  });
+  const page = await w.page(browser, button());
+  assert.deepEqual(await send(page, w), ["wss://new.test", DEFAULT]);
+});
+
+test("asks for the receipt in the same place after a newer list that only changes where the recipient writes", async () => {
+  const newer = relayList([["r", IN, "read"], ["r", BOTH], ["r", "wss://out2.test", "write"]], 2000);
+  const w = world([LIST], {
+    [SLOW_PROFILES]: { events: [newer], delayMs: 500 },
+    "wss://out2.test": { events: [] },
+  });
+  const page = await w.page(browser, button());
+  assert.deepEqual(await send(page, w), [IN, BOTH, DEFAULT]);
+});
+
+test("doesn't try the recipient's relays when the page names its own", async () => {
+  const w = world([LIST], { "wss://own.test": { events: [] } });
+  const page = await w.page(browser, button('data-anyzap-relays="wss://own.test"'));
+  await send(page, w);
+  assert.deepEqual(probed(w), []);
+});
+
+test("doesn't try the recipient's relays while only the list is shown", { todo: "issue #54, step 2" }, async () => {
+  const w = world([LIST], { [IN]: { events: [zap(42_000)] } });
+  const page = await w.page(browser, button('data-anyzap-view="list"'));
+  await page.locator("#open").click();
+  await page.locator(".dialog-list").getByText("42").waitFor();
+  await page.waitForTimeout(500);
+  assert.deepEqual(probed(w), []);
+  await page.locator(".footer .zap-button").click();
+  await page.getByText("alice@good.wallet.test").waitFor();
+  for (let tries = 0; tries < 30 && probed(w).length < 2; tries++) await page.waitForTimeout(100);
+  assert.deepEqual(probed(w).sort(), [BOTH, IN]);
+  await page.context().close();
+});
+
+test("tries the recipient's relays once when a newer list leaves them as they were", { todo: "issue #54, step 2" }, async () => {
+  const newer = relayList([["r", IN, "read"], ["r", BOTH], ["r", "wss://out2.test", "write"]], 2000);
+  const w = world([LIST], {
+    [SLOW_PROFILES]: { events: [newer], delayMs: 500 },
+    "wss://out2.test": { events: [] },
+  });
+  const page = await w.page(browser, button());
+  await send(page, w);
+  await page.waitForTimeout(500);
+  assert.deepEqual(probed(w).sort(), [BOTH, IN]);
+  await page.context().close();
+});
