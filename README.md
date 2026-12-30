@@ -174,7 +174,7 @@ Anyone can make a button, also one whose Zaps go to somebody else. A recipient o
 
 Zap receipts live on relays, and the recipient's wallet publishes them where the Zap request says. When opening the dialog, the widget looks up the recipient's newest relay list (kind 10002, [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)) and wallet provider. So a recipient can change relays or wallets without anybody changing a button.
 
-- **A new receipt** is requested on the first four relays that the recipient reads from. A wallet may not be allowed to write to any of them, so one of the usual relays is added if it isn't among them.
+- **A new receipt** is requested on the first four relays that the recipient reads from. A wallet may not manage to write to any of them, so the usual relays (below) are always added.
 - **The list of Zaps** is read from the same four and from the usual relays, `relay.damus.io`, `nos.lol` and `relay.ditto.pub`. What the usual ones have is shown without waiting for the relay list.
 - **The usual relays alone** are used if the recipient has no relay list, if it names no public relay to read from, or if none of those answers within 3 seconds.
 - **The recipient** is whoever gets the money: `to`, or else the account, the author of the post or the receiver it names, or the relay's contact.
