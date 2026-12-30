@@ -91,6 +91,16 @@ export class PersistentCache {
     this.#save("profiles", map);
   }
 
+  setProfiles(entries: Iterable<[string, CachedProfileEntry]>): void {
+    const map = this.#profileMap();
+    let changed = false;
+    for (const [pubkey, entry] of entries) {
+      map.set(pubkey, entry);
+      changed = true;
+    }
+    if (changed) this.#save("profiles", map);
+  }
+
   getProvider(url: string, ttlMs: number): ZapProvider | undefined {
     const map = this.#providerMap();
     const entry = map.get(url);
@@ -157,6 +167,14 @@ export class PersistentCache {
     if (!existing) return;
     const payment = `${receipt.signer} ${receipt.invoice}`;
     if (existing.receipts.some((item) => item.id === receipt.id || `${item.signer} ${item.invoice}` === payment)) {
+      return;
+    }
+    if (
+      !existing.isDone &&
+      existing.receipts.length === PAGE_SIZE &&
+      receipt.createdAt <= existing.receipts[PAGE_SIZE - 1]!.createdAt &&
+      (existing.until === undefined || existing.until >= existing.receipts[PAGE_SIZE - 1]!.createdAt)
+    ) {
       return;
     }
     this.setFeed(

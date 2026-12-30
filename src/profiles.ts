@@ -1,5 +1,5 @@
 import { verifyEvent } from "nostr-tools/pure";
-import type { PersistentCache } from "./cache.ts";
+import type { CachedProfileEntry, PersistentCache } from "./cache.ts";
 import { PROFILE_CACHE_TTL_MS, PROFILE_RELAYS, PROFILE_SETTLE_MS, RELAY_TIMEOUT_MS } from "./config.ts";
 import { cleanRelays, type RelayClient } from "./relay.ts";
 import { shortenEnd } from "./text.ts";
@@ -425,18 +425,23 @@ export class ProfileStore {
   #persist(authors: string[], thoroughAuthors: Set<string>): void {
     if (!this.#cache) return;
     const now = Date.now();
+    const entries: Array<[string, CachedProfileEntry]> = [];
     for (const author of authors) {
       const profile = this.#newest.get(author);
       const list = this.#lists.get(author);
       if (!profile && !list) continue;
       const freshPrevThorough = now - (this.#thoroughLoadedAt.get(author) ?? -Infinity) < PROFILE_CACHE_TTL_MS;
-      this.#cache.setProfile(author, {
-        ...(profile ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } } : {}),
-        ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
-        thorough: thoroughAuthors.has(author) || freshPrevThorough,
-        cachedAt: now,
-      });
+      entries.push([
+        author,
+        {
+          ...(profile ? { profile: { id: profile.event.id, createdAt: profile.event.created_at, value: profile.profile } } : {}),
+          ...(list ? { list: { id: list.id, createdAt: list.created_at, tags: list.tags.filter((tag) => tag[0] === "r") } } : {}),
+          thorough: thoroughAuthors.has(author) || freshPrevThorough,
+          cachedAt: now,
+        },
+      ]);
     }
+    if (entries.length > 0) this.#cache.setProfiles(entries);
   }
 
   /** The id of the event that `get` returns the profile from. */

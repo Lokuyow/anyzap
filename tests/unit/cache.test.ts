@@ -299,3 +299,114 @@ test("removes a list that is too old to be shown", () => {
   assert.equal(new PersistentCache(storage).getFeed("some", FEED_CACHE_TTL_MS), undefined);
   assert.equal(data.get("anyzap:v2:feeds"), "{}");
 });
+
+test("skips setItem for older and tied receipts on an unchanged full feed, and writes when state changes", () => {
+  const unchangedStates = [
+    { isDone: false },
+    { isDone: false, until: oldest },
+    { isDone: false, until: oldest + 5 },
+  ];
+  for (const state of unchangedStates) {
+    const { storage } = memoryStorage();
+    let writes = 0;
+    const counting: StorageLike = {
+      ...storage,
+      setItem: (key, value) => {
+        writes++;
+        storage.setItem(key, value);
+      },
+    };
+    const cache = new PersistentCache(counting);
+    cache.setFeed("some", { receipts: fullPage(), relays: ["wss://a.test"], isPartial: true, ...state });
+    writes = 0;
+    for (let index = 0; index < 20; index++) cache.addReceipt("some", receipt(`old${index}`, 500 - index));
+    cache.addReceipt("some", receipt("tie", oldest));
+    assert.equal(writes, 0);
+  }
+
+  for (const state of [{ isDone: true }, { isDone: false, until: oldest - 100 }]) {
+    const { storage } = memoryStorage();
+    let writes = 0;
+    const counting: StorageLike = {
+      ...storage,
+      setItem: (key, value) => {
+        writes++;
+        storage.setItem(key, value);
+      },
+    };
+    const cache = new PersistentCache(counting);
+    cache.setFeed("some", { receipts: fullPage(), relays: [], ...state });
+    writes = 0;
+    cache.addReceipt("some", receipt("older", 10));
+    assert.equal(writes, 1);
+    const stored = new PersistentCache(storage).getFeed("some", 60_000)!;
+    assert.deepEqual([stored.isDone, stored.until], [false, oldest]);
+  }
+
+  const { storage } = memoryStorage();
+  let writes = 0;
+  const counting: StorageLike = {
+    ...storage,
+    setItem: (key, value) => {
+      writes++;
+      storage.setItem(key, value);
+    },
+  };
+  const cache = new PersistentCache(counting);
+  cache.setFeed("some", { receipts: fullPage(), isDone: false, relays: [] });
+  writes = 0;
+  cache.addReceipt("some", receipt("newer", oldest + 1));
+  assert.equal(writes, 1);
+  assert.ok(new PersistentCache(storage).getFeed("some", 60_000)!.receipts.some(({ id }) => id === "newer"));
+});
+
+test("setProfiles writes once for 20 entries, skips empty input, and survives QuotaExceededError", () => {
+  const { storage } = memoryStorage();
+  let writes = 0;
+  const counting: StorageLike = {
+    ...storage,
+    setItem: (key, value) => {
+      writes++;
+      storage.setItem(key, value);
+    },
+  };
+  const now = Date.now();
+  const entries = Array.from({ length: 20 }, (_, index): [string, Parameters<PersistentCache["setProfile"]>[1]] => [
+    `pk${index}`,
+    {
+      profile: { id: `e${index}`, createdAt: 1000 + index, value: { name: `User ${index}` } },
+      thorough: index % 2 === 0,
+      cachedAt: now + index,
+    },
+  ]);
+
+  const cache = new PersistentCache(counting);
+  cache.setProfiles([]);
+  assert.equal(writes, 0);
+
+  cache.setProfiles(entries);
+  assert.equal(writes, 1);
+  const reader = new PersistentCache(storage);
+  for (let index = 0; index < 20; index++) {
+    assert.equal(reader.getProfile(`pk${index}`)?.profile?.value.name, `User ${index}`);
+    assert.equal(reader.getProfile(`pk${index}`)?.thorough, index % 2 === 0);
+  }
+
+  // QuotaExceededError trims entries in half and retries once.
+  let failedOnce = false;
+  let saved = "";
+  const quotaStorage: StorageLike = {
+    getItem: () => null,
+    setItem: (_key, value) => {
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new Error("QuotaExceededError");
+      }
+      saved = value;
+    },
+    removeItem: () => {},
+  };
+  const quotaCache = new PersistentCache(quotaStorage);
+  quotaCache.setProfiles(entries);
+  assert.equal(Object.keys(JSON.parse(saved)).length, 10);
+});

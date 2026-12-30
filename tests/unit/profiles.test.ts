@@ -321,3 +321,61 @@ test("saves everyone of a batch, and copes with a storage that refuses to save",
     assert.equal(entry?.thorough, true);
   });
 });
+
+test("writes a 20-person profile batch with a single setItem call on completion", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const data = new Map<string, string>();
+  let writes = 0;
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      writes++;
+      data.set(key, value);
+    },
+    removeItem: (key: string) => void data.delete(key),
+  };
+
+  const { client } = fakeClient({ [fast]: { events } });
+  const store = new ProfileStore(client, new PersistentCache(storage));
+  const found = await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+  assert.ok(found.every(Boolean));
+  assert.equal(writes, 1);
+
+  const reader = new PersistentCache(storage);
+  people.forEach(({ pubkey }, index) => {
+    const entry = reader.getProfile(pubkey);
+    assert.equal(entry?.profile?.value.name, `name ${index}`);
+    assert.equal(entry?.thorough, true);
+  });
+});
+
+test("batches both the early SAVE_DELAY_MS write and the completion write for a slow relay", async () => {
+  const { PersistentCache } = await import("../../src/cache.ts");
+  const people = Array.from({ length: 20 }, () => person());
+  const events = people.map((one, index) => profileEvent(one, { name: `name ${index}` }, 1000));
+  const data = new Map<string, string>();
+  let writes = 0;
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      writes++;
+      data.set(key, value);
+    },
+    removeItem: (key: string) => void data.delete(key),
+  };
+
+  const { client } = fakeClient({ [fast]: { events }, [slow]: { events: [], delayMs: 250 } });
+  const store = new ProfileStore(client, new PersistentCache(storage));
+  const found = await Promise.all(people.map(({ pubkey }) => store.load(pubkey)));
+  assert.ok(found.every(Boolean));
+  assert.equal(writes, 2);
+
+  const reader = new PersistentCache(storage);
+  people.forEach(({ pubkey }, index) => {
+    const entry = reader.getProfile(pubkey);
+    assert.equal(entry?.profile?.value.name, `name ${index}`);
+    assert.equal(entry?.thorough, true);
+  });
+});
