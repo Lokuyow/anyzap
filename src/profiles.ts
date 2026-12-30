@@ -193,14 +193,27 @@ export class ProfileStore {
 
     const loading = this.#loading.get(pubkey);
     if (loading) {
-      if (!force && (fast || loading.thorough)) return loading.promise;
-      if (!force && !loading.batch.started) {
-        loading.batch.thorough.add(pubkey);
-        loading.thorough = true;
-        for (const relay of relays) loading.batch.relays.add(relay);
+      const { batch } = loading;
+      // No relay has been asked yet, so this is as new as a lookup of its own, even a forced one.
+      if (!batch.started) {
+        if (!fast) {
+          batch.thorough.add(pubkey);
+          loading.thorough = true;
+        }
+        for (const relay of relays) batch.relays.add(relay);
         return loading.promise;
       }
-      return loading.promise.catch(() => false).then(() => this.load(pubkey, relays, options));
+      const asked = new Set(cleanRelays([...PROFILE_RELAYS, ...batch.relays]));
+      const hasNewRelay = cleanRelays(relays).some((relay) => !asked.has(relay));
+      if (!force && !hasNewRelay && (fast || loading.thorough)) return loading.promise;
+      return loading.promise
+        .catch(() => false)
+        .then((found) => {
+          if (!hasNewRelay) return this.load(pubkey, relays, options);
+          // A fast lookup needs any version. Otherwise what was just saved as looked up mustn't
+          // keep the new relays from being asked.
+          return (!force && fast && found) || this.load(pubkey, relays, { ...options, force: true });
+        });
     }
 
     if (!force) {

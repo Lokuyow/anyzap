@@ -289,3 +289,109 @@ test("saves a profile as it arrives, though another relay keeps the lookup going
   await loading;
   assert.equal(cache.getProfile(alice.pubkey)?.thorough, true);
 });
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Long enough for a batch to have sent its requests. */
+const STARTED_MS = 120;
+
+test("a forced lookup joins one that hasn't asked any relay yet", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "Alice" })] } });
+  const store = new ProfileStore(client);
+  const found = await Promise.all([store.load(alice.pubkey), store.load(alice.pubkey, [], { force: true })]);
+  assert.deepEqual(found, [true, true]);
+  assert.equal(requests.length, PROFILE_RELAYS.length);
+});
+
+test("forced lookups that wait for a running one ask the relays again only once between them", async () => {
+  const alice = person();
+  const { client, requests } = fakeClient({ [fast]: { events: [profileEvent(alice, { name: "Alice" })], delayMs: 300 } });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  // Such as a dialog that is opened, closed and opened again while a relay is slow.
+  const forced = [1, 2, 3].map(() => store.load(alice.pubkey, [], { force: true }));
+  assert.deepEqual(await Promise.all([first, ...forced]), [true, true, true, true]);
+  assert.equal(requests.length, 2 * PROFILE_RELAYS.length);
+});
+
+test("a forced lookup after the requests were sent still finds what was published since", async () => {
+  const alice = person();
+  const events = [profileEvent(alice, { name: "old" }, 1000)];
+  const relays = { [fast]: { events }, [slow]: { events: [], delayMs: 400 } };
+  const store = new ProfileStore(fakeClient(relays).client);
+  const first = store.load(alice.pubkey);
+  await sleep(STARTED_MS);
+  events.push(profileEvent(alice, { name: "new" }, 2000));
+  await store.load(alice.pubkey, [], { force: true });
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+for (const isFast of [true, false]) {
+  const kind = isFast ? "fast" : "thorough";
+  const extra = "wss://extra.example.com";
+
+  test(`a ${kind} lookup that joins before the requests go out adds its relays`, async () => {
+    const alice = person();
+    const { client } = fakeClient({ [extra]: { events: [profileEvent(alice, { name: "Alice" })] } });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [], { fast: isFast });
+    assert.equal(await store.load(alice.pubkey, [extra], { fast: isFast }), true);
+    assert.equal(await first, true);
+    assert.equal(store.get(alice.pubkey)?.name, "Alice");
+  });
+
+  test(`a ${kind} lookup with another relay asks it, though one is already running`, async () => {
+    const alice = person();
+    const { client } = fakeClient({
+      [fast]: { events: [], delayMs: 300 },
+      [extra]: { events: [profileEvent(alice, { name: "Alice" })] },
+    });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [], { fast: isFast });
+    await sleep(STARTED_MS);
+    assert.equal(await store.load(alice.pubkey, [extra], { fast: isFast }), true);
+    assert.equal(await first, false);
+    assert.equal(store.get(alice.pubkey)?.name, "Alice");
+  });
+
+  test(`a ${kind} lookup shares a running one that asks its relays already`, async () => {
+    const alice = person();
+    const { client, requests } = fakeClient({ [extra]: { events: [profileEvent(alice, { name: "Alice" })], delayMs: 300 } });
+    const store = new ProfileStore(client);
+    const first = store.load(alice.pubkey, [extra], { fast: isFast });
+    await sleep(STARTED_MS);
+    // The same relay written another way, and one that is always asked.
+    assert.equal(store.load(alice.pubkey, [`${extra}/`, fast], { fast: isFast }), first);
+    await first;
+    assert.equal(requests.length, PROFILE_RELAYS.length + 1);
+  });
+}
+
+test("a thorough lookup during a fast one asks the write relays all the same", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const relayList = sign(alice, { kind: 10002, tags: [["r", home, "write"]] });
+  const { client } = fakeClient({
+    [fast]: { events: [profileEvent(alice, { name: "old" }, 1000), relayList] },
+    [slow]: { events: [], delayMs: 600 },
+    [home]: { events: [profileEvent(alice, { name: "new" }, 2000)] },
+  });
+  const store = new ProfileStore(client);
+  const first = store.load(alice.pubkey, [], { fast: true });
+  await sleep(STARTED_MS);
+  assert.equal(await store.load(alice.pubkey), true);
+  assert.equal(store.get(alice.pubkey)?.name, "new");
+  await first;
+});
+
+test("a relay list known from before is used though no relay sends it again", async () => {
+  const alice = person();
+  const home = "wss://home.example.com";
+  const { client } = fakeClient({ [fast]: { events: [] }, [home]: { events: [profileEvent(alice, { name: "home" })] } });
+  const store = new ProfileStore(client);
+  store.offer(sign(alice, { kind: 10002, tags: [["r", home, "write"]] }));
+  assert.equal(await store.load(alice.pubkey), true);
+  assert.equal(store.get(alice.pubkey)?.name, "home");
+});
